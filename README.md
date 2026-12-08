@@ -55,3 +55,13 @@ Le stylo déborde de la moitié de sa pointe autour de sa trajectoire. Les SVG p
 ## Suivi du projet
 
 [Documentation et backlog Notion](https://app.notion.com/p/42fec4bebb38814ebfcfd05def6ed971)
+
+## Mise à jour : motifs et palette automatique
+
+La palette est détectée automatiquement à l’import : tolérance RVB réglable (35 par défaut, 0 pour compter les couleurs exactes). La démo MM2 est détectée à quatre couleurs malgré ses nuances parasites. Le résultat est limité à 32 couleurs ; les images qui dépassent cette limite sont réduites. Modifier manuellement le nombre désactive la détection automatique. Après modification de la tolérance ou de la grille, cliquer sur Recalculer la palette. Le recalcul réinitialise les réglages par couleur.
+
+Huit motifs supplémentaires : lignes horizontales, lignes verticales, carrés par pixel, losanges par pixel, croix +, croix ×, cercles concentriques et spirales par pixel. Les motifs par pixel restent répétés dans chaque cellule, même en mode zones. La taille du motif contrôle leur diamètre ou encombrement ; l’espacement contrôle l’écart entre tours des cercles et spirales. Les lignes horizontales et verticales fusionnent dans les zones, en respectant les trous.
+
+Les projets JSON conservent les options de palette ; les anciens projets restent importables.
+
+Tests sans dépendance (Node.js) : `node tests/check.cjs`. Ils vérifient les 14 motifs, la fusion des lignes et les trous, ainsi que la détection exacte, tolérante et plafonnée. Ces tests ne remplacent pas une validation de l’interface et de la machine.
