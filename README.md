@@ -65,3 +65,13 @@ Huit motifs supplémentaires : lignes horizontales, lignes verticales, carrés p
 Les projets JSON conservent les options de palette ; les anciens projets restent importables.
 
 Tests sans dépendance (Node.js) : `node tests/check.cjs`. Ils vérifient les 14 motifs, la fusion des lignes et les trous, ainsi que la détection exacte, tolérante et plafonnée. Ces tests ne remplacent pas une validation de l’interface et de la machine.
+
+## Optimisation des trajectoires
+
+L’option « Optimiser les trajectoires des zones fusionnées » est activée par défaut. Elle raccorde les hachures, lignes horizontales/verticales, hachures croisées et remplissages par de courtes liaisons, avec inversion du sens des segments lorsque nécessaire. Chaque liaison est vérifiée par découpage aux frontières de la grille : elle doit rester dans la couleur et relier une même composante connexe par côtés. Les trous et zones distinctes ne sont pas traversés. Les contours identiques sont dédupliqués ; leurs formes sont conservées.
+
+Les liaisons ajoutent des traits visibles. Désactiver l’option conserve les hachures originales. Les motifs séparés, pointillés et pixels indépendants sont inchangés. L’algorithme utilise une recherche locale bornée, sans garantie de parcours global minimal.
+
+Le bilan affiche les tracés continus avant/après et les levées évitées estimées, hors cadre. Le logiciel Brother peut réordonner les chemins ; le gain machine reste à confirmer. L’option est enregistrée dans le projet JSON ; les anciens projets sans cette option sont chargés sans optimisation.
+
+Tests : `node tests/optimization.cjs` (rectangle 12 → 1 tracé, trous, cinq modes de hachures/remplissage, régions disjointes ou diagonales, motifs et pixels indépendants inchangés).
