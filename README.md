@@ -83,3 +83,13 @@ Tests : `node tests/optimization.cjs` (rectangle 12 → 1 tracé, trous, cinq mo
 La marge du document est réglable de 0 à 200 mm, appliquée identiquement aux quatre côtés et enregistrée dans le projet JSON. Valeur par défaut et pour les anciens projets : 2 mm. Elle agrandit le document sans changer l’échelle du dessin. Tous les SVG de couleur conservent les mêmes dimensions et la même translation.
 
 Les marges vides peuvent être ignorées lors de l’import dans CanvasWorkspace : vérifier le placement et ne pas recentrer chaque couleur séparément. Le cadre commun facultatif est placé à l’intérieur des limites du document, en tenant compte de la largeur du stylo ; il est réellement tracé. Export ZIP limité à 100 Mo.
+
+## Presets de tracé
+
+Ouvrir « Presets de tracé » dans la section de traitement par couleur. Choisir la couleur source, donner un nom puis cliquer sur « Créer depuis cette couleur ». Choisir ensuite un preset et une couleur cible, puis appliquer ; une seconde action permet de l’appliquer à toutes les couleurs activées.
+
+Un preset conserve le regroupement, motif, pas, angle, taille du motif et marge interne du pixel. Il ne modifie ni la couleur, ni son activation, ni la géométrie ou les réglages globaux du dessin (pointe, optimisation, dimensions, marge du document).
+
+Les presets sont conservés dans le stockage local du navigateur pour les prochaines images et sessions. Export/import JSON permet de les transférer vers un autre navigateur ou ordinateur ; ils ne sont pas synchronisés automatiquement. Si le stockage local est indisponible, l’interface le signale et recommande l’export. La sauvegarde du projet conserve les réglages appliqués aux couleurs ; la collection de presets s’exporte séparément.
+
+Les noms identiques sont suffixés sans écrasement. L’import fusionne les collections après validation (200 presets maximum). La dernière suppression est annulable pendant la session. Les noms sont affichés comme texte, sans interprétation HTML.
