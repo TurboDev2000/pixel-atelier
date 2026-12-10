@@ -75,3 +75,11 @@ Les liaisons ajoutent des traits visibles. Désactiver l’option conserve les h
 Le bilan affiche les tracés continus avant/après et les levées évitées estimées, hors cadre. Le logiciel Brother peut réordonner les chemins ; le gain machine reste à confirmer. L’option est enregistrée dans le projet JSON ; les anciens projets sans cette option sont chargés sans optimisation.
 
 Tests : `node tests/optimization.cjs` (rectangle 12 → 1 tracé, trous, cinq modes de hachures/remplissage, régions disjointes ou diagonales, motifs et pixels indépendants inchangés).
+
+## Export de toutes les couleurs et marge du document
+
+« Exporter les couleurs (.zip) » génère un SVG par couleur activée contenant des tracés, indépendamment du filtre d’aperçu. Les fichiers sont nommés à partir du nom choisi, du numéro de palette et du code hexadécimal (par exemple `dessin-01-000000.svg`). Décompresser le ZIP avant import dans CanvasWorkspace. Aucun fichier FCM n’est généré : sa conversion reste effectuée dans CanvasWorkspace.
+
+La marge du document est réglable de 0 à 200 mm, appliquée identiquement aux quatre côtés et enregistrée dans le projet JSON. Valeur par défaut et pour les anciens projets : 2 mm. Elle agrandit le document sans changer l’échelle du dessin. Tous les SVG de couleur conservent les mêmes dimensions et la même translation.
+
+Les marges vides peuvent être ignorées lors de l’import dans CanvasWorkspace : vérifier le placement et ne pas recentrer chaque couleur séparément. Le cadre commun facultatif est placé à l’intérieur des limites du document, en tenant compte de la largeur du stylo ; il est réellement tracé. Export ZIP limité à 100 Mo.
