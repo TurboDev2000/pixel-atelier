@@ -52,6 +52,8 @@
 </div>
 <div class="row"><label>Pixel (mm)<input type="number" step="any" min=".1" max="20" id="syncP"></label>
 <label>Traits / pixel<select id="syncN"><option>1</option><option>2</option><option>3</option><option>4</option></select></label></div>
+<label for="syncPhase">Phase des diagonales</label>
+<select id="syncPhase"><option value="intersections">Intersections</option><option value="jonctions">Jonctions</option></select>
 <div id="syncStats" role="status"></div>
 <label><input type="checkbox" id="syncGrid"> Grille de construction</label>
 <p class="muted">Grille visible uniquement à l’écran. Couverture théorique selon la pointe. Le filtre FCM peut retirer les traits de moins de 0,7 mm.</p>
@@ -147,7 +149,7 @@ function loopsFor(index){const edges=[],starts=new Map();function edge(x,y,a,b,d
 // Coordinates are measured in subdivisions of a single drawing-wide lattice.
 // Clip to cell interiors before unioning intervals on the same global line.
 function spacing(p,n){return {e:p/n,d:p/n/Math.SQRT2}}
-function syncPaths(c,cells,p,n,alternate){
+function syncPaths(c,cells,p,n,alternate,phase="intersections"){
  const {e}=spacing(p,n), out=[], m=c.group==='zone'?0:n*c.margin;
  const angle=c.mode==='horizontal'?0:c.mode==='vertical'?90:c.angle%180;
  const buckets=new Map();
@@ -159,7 +161,9 @@ function syncPaths(c,cells,p,n,alternate){
  for(const [x,y] of cells){
   const left=x*n+m,right=(x+1)*n-m,top=y*n+m,bottom=(y+1)*n-m;
   if(angle===45){
-   for(let k=Math.ceil(top-right);k<=bottom-left;k++)
+   // Global y − x in lattice units. A half step shifts the normal by E / (2√2).
+   const shift=phase==='jonctions'?.5:0;
+   for(let k=Math.ceil(top-right-shift)+shift;k<=bottom-left;k++)
     add(k,Math.max(left,top-k),Math.min(right,bottom-k));
   }else{
    const horizontal=angle===0,lo=horizontal?top:left,hi=horizontal?bottom:right;
@@ -185,7 +189,7 @@ function syncPaths(c,cells,p,n,alternate){
  }
  return out;
 }
-function freshSync(){return {on:false,p:2,n:1,grid:false,classic:null}}
+function freshSync(){return {on:false,p:2,n:1,grid:false,phase:'intersections',classic:null}}
 let lattice=freshSync();
 function readSync(p){
  const a=p.lattice;
@@ -195,7 +199,7 @@ function readSync(p){
   if(!Array.isArray(a.classic)||a.classic.length!==p.colors.length)throw Error('Palette classique absente.');
   validateProject({...p,lattice:null,colors:a.classic});
  }
- return {on:a.on,p:a.p,n:a.n,grid:!!a.grid,classic:a.on?a.classic:null};
+ return {on:a.on,p:a.p,n:a.n,grid:!!a.grid,phase:a.phase==='jonctions'?'jonctions':'intersections',classic:a.on?a.classic:null};
 }
 function syncMode(c){return lattice.on&&(['horizontal','vertical'].includes(c.mode)||c.mode==='hatch'&&[0,45,90,180].includes(c.angle))}
 function startGrid(){
@@ -214,7 +218,7 @@ function syncPanel(){
  const {on,p,n,grid}=lattice,{e,d}=spacing(p,n),pen=number('pen',.05,3);
  const fr=v=>v.toLocaleString('fr-FR',{maximumFractionDigits:6});
  $('syncOn').checked=on;$('syncBox').hidden=!on;
- $('syncP').value=p;$('syncN').value=n;$('syncGrid').checked=grid;
+ $('syncP').value=p;$('syncN').value=n;$('syncGrid').checked=grid;$('syncPhase').value=lattice.phase;
  for(const id of ['profile','dexProfile']){
   $(id).closest('label').hidden=on;$(id+'Hint').hidden=on;
  }
@@ -239,6 +243,7 @@ function syncPanel(){
 $('syncOn').onchange=()=> $('syncOn').checked?startGrid():stopGrid();
 $('syncP').onchange=()=>{lattice.p=number('syncP',.1,20);render()};
 $('syncN').onchange=()=>{lattice.n=+$('syncN').value;render()};
+$('syncPhase').onchange=()=>{lattice.phase=$('syncPhase').value;render()};
 $('syncGrid').onchange=()=>{lattice.grid=$('syncGrid').checked;render()};
 for(const b of $('syncBox').querySelectorAll('[data-pitch]'))b.onclick=()=>{
  lattice.p=+b.dataset.pitch;lattice.n=+b.dataset.lines;render();
@@ -257,7 +262,7 @@ function showGrid(r){
  '<g pointer-events="none" transform="translate('+x+' '+y+')"><defs><pattern id="guide" patternUnits="userSpaceOnUse" width="'+e+'" height="'+e+'"><path stroke="#00869a" stroke-opacity=".52" stroke-width="'+e*.055+'" d="M0 '+e/2+'H'+e+'M'+e/2+' 0V'+e+'"/></pattern></defs><rect width="'+w+'" height="'+h+'" fill="url(#guide)"/></g>');
 }
 
-function makePaths(index,s){const c=colors[index],paths=[],cells=[];for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(ids[y*W+x]===index)cells.push([x,y]);if(syncMode(c))return syncPaths(c,cells,s,lattice.n,$("optimize").checked);const f=fmt,line=(a,b)=>`M${f(a[0])} ${f(a[1])}L${f(b[0])} ${f(b[1])}`;const rect=(x,y,w)=>`M${f(x)} ${f(y)}h${f(w)}v${f(w)}h${f(-w)}Z`;if(c.mode==='outline'){if(c.group==='zone')for(let loop of loopsFor(index)){if(mode==="image")loop=softContour(loop);paths.push(loop.map((p,i)=>(i?'L':'M')+f(p[0]*s)+' '+f(p[1]*s)).join('')+'Z')}else for(const [x,y] of cells)paths.push(rect((x+c.margin)*s,(y+c.margin)*s,s*(1-2*c.margin)));return paths}if(c.mode==='circle'){const r=s*Math.min(c.diameter/2,c.group==='pixel'?.5-c.margin:.5);for(const [x,y]of cells){const a=(x+.5)*s,b=(y+.5)*s;paths.push(`M${f(a-r)} ${f(b)}a${f(r)} ${f(r)} 0 1 0 ${f(2*r)} 0a${f(r)} ${f(r)} 0 1 0 ${f(-2*r)} 0`)}return paths}
+function makePaths(index,s){const c=colors[index],paths=[],cells=[];for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(ids[y*W+x]===index)cells.push([x,y]);if(syncMode(c))return syncPaths(c,cells,s,lattice.n,$("optimize").checked,lattice.phase);const f=fmt,line=(a,b)=>`M${f(a[0])} ${f(a[1])}L${f(b[0])} ${f(b[1])}`;const rect=(x,y,w)=>`M${f(x)} ${f(y)}h${f(w)}v${f(w)}h${f(-w)}Z`;if(c.mode==='outline'){if(c.group==='zone')for(let loop of loopsFor(index)){if(mode==="image")loop=softContour(loop);paths.push(loop.map((p,i)=>(i?'L':'M')+f(p[0]*s)+' '+f(p[1]*s)).join('')+'Z')}else for(const [x,y] of cells)paths.push(rect((x+c.margin)*s,(y+c.margin)*s,s*(1-2*c.margin)));return paths}if(c.mode==='circle'){const r=s*Math.min(c.diameter/2,c.group==='pixel'?.5-c.margin:.5);for(const [x,y]of cells){const a=(x+.5)*s,b=(y+.5)*s;paths.push(`M${f(a-r)} ${f(b)}a${f(r)} ${f(r)} 0 1 0 ${f(2*r)} 0a${f(r)} ${f(r)} 0 1 0 ${f(-2*r)} 0`)}return paths}
 if(['square','diamond','plus','xmark','rings','spiral'].includes(c.mode)){
 const radius=s*Math.min(c.diameter/2,c.group==='pixel'?.5-c.margin:.5);
 for(const [x,y] of cells){const a=(x+.5)*s,b=(y+.5)*s,r=radius;
