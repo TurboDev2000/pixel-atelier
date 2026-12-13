@@ -100,7 +100,37 @@ second.x=150;items=[first,second];
 zipFiles=list=>list;boardExport('svg');assert.equal(saved.length,3);
 boardExport('fcm');assert.equal(saved.length,3);
 restoreProject(old);assert.equal(lattice.on,false);assert.equal(buildSVG().svg,oldSVG);
-console.log('OK: geometry, clipping, optimization, SVG, FCM round trip, board, classic parity, save/load');
+// Two different inks meeting at a vertical or horizontal pixel boundary.
+for(const axis of [0,1])for(const reverse of [false,true])for(const n of [1,2,3,4]){
+ W=axis?1:2;H=axis?2:1;ids=reverse?[1,0]:[0,1];
+ colors=colors.slice(0,2);colors[1].mode=axis?'vertical':'horizontal';
+ lattice={...freshSync(),on:true,p:2.8,n,classic:structuredClone(colors)};
+ $('fcmFilterSmall').checked=false;$('previewMode').value='svg';
+ render();const baseline=lastSVG,straight=buildSVG(1).svg;
+ $('syncPhase').value='jonctions';$('syncPhase').onchange();
+ assert.notEqual(lastSVG,baseline);assert.equal(lastSVG,$('preview').innerHTML);
+ assert.equal(buildSVG(1).svg,straight);
+ const p=lattice.p,e=p/n;
+ const boundary=(points,at)=>points.filter(q=>Math.abs(q[axis]-at)<1e-9).map(q=>q[1-axis]).sort((a,b)=>a-b);
+ for(const i of [0,1]){
+  const paths=makePaths(i,p);
+  assert.equal(paths.length,i?n:2*n);
+  for(const path of paths){
+   assert.ok(buildSVG(i).svg.includes(path));
+   const pair=parse(path);assert.equal(pair.length,2);
+   if(!i)for(const [x,y] of pair)near((y-x)/e-.5,Math.round((y-x)/e-.5));
+  }
+  const ends=boundary(paths.flatMap(parse),p);
+  assert.equal(ends.length,n);ends.forEach((v,j)=>near(v,(j+.5)*e));
+ }
+ const layout=drawingLayout(),edge=p+(axis?layout.offsetY:layout.offsetX);
+ const fcmEnds=[0,1].map(i=>boundary(readFCM(buildFCM(i).content.buffer,'test.fcm').lines.filter(l=>!l.cut).flatMap(l=>l.points),edge));
+ assert.equal(fcmEnds[0].length,n);assert.deepEqual(fcmEnds[0],fcmEnds[1]);
+ $('save').onclick();const sample=JSON.parse(saved);restoreProject(sample);
+ assert.equal(lattice.phase,'jonctions');delete sample.lattice.phase;restoreProject(sample);
+ assert.equal(lattice.phase,'intersections');assert.equal(lastSVG,baseline);
+}
+console.log('OK: junctions, geometry, clipping, optimization, SVG, FCM round trip, board, classic parity, save/load');
 `);
 if(process.argv[2])for(const [i,p] of JSON.parse(fs.readFileSync(process.argv[2])).entries()){
  run('restoreProject('+JSON.stringify(p)+');startGrid();lattice.p=2.8;lattice.n=2;render();');
