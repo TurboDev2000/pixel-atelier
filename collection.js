@@ -255,8 +255,48 @@ function marks(){
  return [...paths.values()];
 }
 function inkKey(l){return penEnabled()?chosenPen(l.color,l.penId).id:l.color.toLowerCase()}
+function isTrimFrame(l,t){
+ return l.points.every(([x,y])=>(x===0||x===t.w)&&(y===0||y===t.h));
+}
+function machineCuts(cuts,w,h){
+ const dx=Math.max(0,(w-296)/2),dy=Math.max(0,(h-296)/2);
+ const result=new Map(),edges=new Map();
+ let adjusted=false;
+ for(const l of cuts){
+  const pts=l.points,xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);
+  const a=Math.min(...xs),b=Math.max(...xs),c=Math.min(...ys),d=Math.max(...ys);
+  // Only adapt rectangular trim frames. Preserve arbitrary imported cutting paths.
+  if(!l.trimFrame||!l.closed||pts.length<4||pts.length>5||new Set(pts.slice(0,4).map(String)).size!==4||
+   !pts.every(([x,y],i)=>{const [u,v]=pts[(i+1)%pts.length];return (x===a||x===b)&&(y===c||y===d)&&(x===u||y===v)})||
+   (!dx&&!dy)){
+   result.set(pathD(l),l);continue;
+  }
+  for(const [vertical,pos,start,end] of [[true,a,c,d],[true,b,c,d],[false,c,a,b],[false,d,a,b]]){
+   const limit=vertical?w:h,margin=vertical?dx:dy,low=vertical?dy:dx,high=(vertical?h:w)-low;
+   const lo=Math.max(start,low),hi=Math.min(end,high);
+   if(pos<margin||pos>limit-margin||hi<=lo||pos===0||pos===limit){adjusted=true;continue}
+   if(lo!==start||hi!==end)adjusted=true;
+   const key=vertical+':'+pos;
+   if(!edges.has(key))edges.set(key,[]);
+   edges.get(key).push({vertical,pos,lo,hi,l});
+  }
+ }
+ for(const group of edges.values()){
+  const merged=[];
+  for(const e of group.sort((a,b)=>a.lo-b.lo)){
+   const last=merged.at(-1);
+   if(last&&last.hi>=e.lo)last.hi=Math.max(last.hi,e.hi);
+   else merged.push(e);
+  }
+  for(const {vertical,pos,lo,hi,l} of merged){
+   const line={...l,closed:false,points:vertical?[[pos,lo],[pos,hi]]:[[lo,pos],[hi,pos]]};
+   result.set(pathD(line),line);
+  }
+ }
+ return {lines:[...result.values()],adjusted};
+}
 function sheetStats(){
- const w=bw(),h=bh(),lines=marks(),keys=new Set(),boxes=new Set();let area=0,overlap=false;
+ const w=bw(),h=bh(),lines=[],cuts=marks(),keys=new Set(),boxes=new Set();let area=0,overlap=false;
  for(const t of items){
   const key=[t.x,t.y,t.w,t.h].join(',');
   if(!boxes.has(key)){
@@ -269,12 +309,14 @@ function sheetStats(){
   for(const l of t.lines){
    if(l.cut&&!t.cuts)continue;
    if(!l.cut)keys.add(inkKey(l));
-   lines.push({points:l.points.map(([x,y])=>[x+t.x,y+t.y])});
+   (l.cut?cuts:lines).push({...l,trimFrame:l.cut&&isTrimFrame(l,t),points:l.points.map(([x,y])=>[x+t.x,y+t.y])});
   }
  }
- const bad=outOfMat(lines,w,h);
+ const trim=machineCuts(cuts,w,h);
+ const bad=outOfMat(lines,w,h)||outOfMat(trim.lines,w,h);
  $('sheetStats').textContent=boxes.size+' dessin(s) · '+w+' × '+h+' mm · '+(overlap?'Chevauchement à corriger':fmt(area/100)+' cm² · '+(100*area/(w*h)).toFixed(1)+' % de la planche · '+(100*area/76800).toFixed(1)+' % du Canson')+' · '+keys.size+' stylos · '+Math.max(0,keys.size-1)+' changement(s) minimum.'+(h>305||w>305?' Papier trop grand pour le tapis carré. Prédécoupe requise.':'')+(bad?' Tracés hors des 296 × 296 mm utiles. Vérifie les contours et les repères.':'')+($('crop').checked&&!marks().length?' Aucun espace extérieur pour des repères.':'');
- $('boardFcm').disabled||=bad||w>305||h>305;
+ $('sheetStats').textContent+=' FCM · '+trim.lines.length+' tracé(s) de découpe.'+(trim.adjusted?' Papier prédécoupé requis. Bords de feuille omis, coupes limitées aux 296 mm centraux. Finir les extrémités à la main.':'');
+ $('boardFcm').disabled||=bad||w>305||h>305||(!lines.length&&!trim.lines.length);
 }
 function sheetGuides(){
  const w=bw(),h=bh(),svg=$('board').querySelector('svg');
