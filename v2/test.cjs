@@ -191,14 +191,30 @@ $('sizeMode').value='free';edition.w=123;edition.h=198;assert.equal(drawingLayou
 for(const [k,n] of [['p10',4],['p13',2],['p15',2],['p20',1]]){
  $('sizeMode').value=k;choosePaper(k);edition.enabled=true;edition.line0='025 Pikachu';
  $('plan').value=k;$('precut').checked=true;$('packFrames').checked=false;
- active=0;items=[fromEditor('test')];const original=structuredClone(items[0]);
+ $('fcmFrame').checked=true;active=0;items=[fromEditor('test')];const original=structuredClone(items[0]);
  const realRefresh=refresh;refresh=()=>{};packSheet(true);refresh=realRefresh;
  assert.equal(items.length,n);assert.ok(!items.some(outside));assert.equal(bw(),200);assert.equal(bh(),300);
  if(k==='p15'||k==='p13')items[0].lines.forEach((l,i)=>l.points.forEach(([x,y],j)=>{
   const [u,v]=original.lines[i].points[j];assert.equal(x,original.h-v);assert.equal(y,u);
  }));
  $('crop').checked=true;assert.ok(marks().every(l=>l.cut));$('crop').checked=false;
- const z=zipFiles;zipFiles=list=>list;boardExport('fcm');assert.equal(saved.length,3);zipFiles=z;
+ const z=zipFiles;zipFiles=list=>list;boardExport('fcm');assert.equal(saved.length,3);
+ for(const file of saved)assert.ok(!readFCM(file.content.buffer,'a.fcm').lines.some(l=>l.cut));
+ if(k==='p10'){
+  items[0].cuts=true;$('boardFcm').disabled=false;sheetStats();assert.equal($('boardFcm').disabled,false);
+  boardExport('fcm');
+  for(const file of saved)assert.equal(readFCM(file.content.buffer,'a.fcm').lines.filter(l=>l.cut).length,2);
+  const outsideCut={closed:true,cut:true,points:[[3,0],[4,0],[4,8],[3,8],[3,0]]};
+  assert.ok(outOfMat(machineCuts([outsideCut],200,300).lines,200,300));
+ }
+ items.forEach(t=>t.cuts=true);
+ $('boardFcm').disabled=false;sheetStats();assert.equal($('boardFcm').disabled,false);
+ boardExport('fcm');
+ for(const file of saved){
+  const cuts=readFCM(file.content.buffer,'a.fcm').lines.filter(l=>l.cut);
+  assert.equal(cuts.length,({p10:2,p15:1,p13:5,p20:0})[k]);
+ }
+ zipFiles=z;
 }
 restoreProject(legacy);assert.equal(edition.enabled,false);assert.equal(buildSVG().svg,baseline);
 console.log(modern?'V2':'V1','OK photos, cartels, kana, kanji, exports, Canson, rotations, legacy');
