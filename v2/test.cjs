@@ -247,3 +247,18 @@ for(const execute of [classic,run])execute(`
 }
 `);
 console.log('V1/V2 OK navigation catalogue filtré, limites et liste vide');
+for(const execute of [classic,run])execute(`
+{
+ $('penOn').checked=true;
+ const name='006-01-FF5A00-P.fcm';
+ const file={ink:'#ff5a00',penId:4,name};
+ const f=orderedFCM([file,{...file,penId:2}]);
+ assert.equal(f[0].name,'1-2-Jaune-'+name);
+ assert.equal(f[1].name,'2-4-Orange-fonce-'+name);
+ for(const n of [f[1].name,'2-Orange-fonce-'+name]){
+  assert.equal(passBase(n),'006');assert.equal(fcmPenPrefix(n).pen.id,4);
+ }
+ $('penOn').checked=false;assert.equal(orderedFCM([file])[0].name,'1_'+name);
+}
+`);
+console.log('V1/V2 OK noms FCM EMOTT, tri et réimport ancien/nouveau');
