@@ -152,6 +152,13 @@ for(const k of Object.keys(formats)){
  assert.equal(l.letters.length,0);assert.equal(l.offsetX,(w-W*l.s)/2);
  if(!p)continue;
  assert.equal(l.s,p);assert.equal(l.offsetY,top+(z-H*p)/2);
+ for(const [vertical,y] of [['middle',(h-H*p)/2],['bottom',h-edition.bottom-(z+H*p)/2],['top',l.offsetY]]){
+  edition.vertical=vertical;
+  assert.equal(drawingLayout().offsetY,fmt(y));
+  $('save').onclick();const state=JSON.parse(saved);edition.vertical='top';restoreProject(state);
+  assert.equal(drawingLayout().offsetY,fmt(y));
+  edition.enabled=true;assert.equal(drawingLayout().offsetY,l.offsetY);edition.enabled=false;
+ }
  if(modern){assert.equal(lattice.phase,'jonctions');assert.equal(lattice.n,1)}
  else assert.ok(colors.every(c=>c.spacing===1.3));
  Object.assign(edition,{enabled:true,line0:'025 Pikachu',line1:'ピカチュウ',line2:'Pokémon Crystal',line3:'ポケットモンスター クリスタルバージョン'});
