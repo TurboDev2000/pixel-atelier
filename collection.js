@@ -1,0 +1,274 @@
+// Common photo composition, in paper millimetres. No browser fonts or text in production SVG.
+const formats={
+ p10:[100,150,1.5,84,10,10,30,16],p13:[130,180,1.8,108,10,12,35,15],
+ p15:[150,200,2,120,15,15,35,15],p20:[200,300,2,180,20,20,40,40],
+ s15:[150,150],s20:[200,200],s30:[300,300]
+};
+const captionDefaults=()=>({w:100,h:150,zone:84,top:10,gap:10,box:30,bottom:16,enabled:false,
+ guides:false,font:'Sans1',align:'center',ink:'#000000',leading:1.6,shift:0,
+ line0:'',line1:'',line2:'',line3:'',size0:4.5,size1:4,size2:3.1,size3:3.2});
+let edition=captionDefaults();
+function readEdition(data){
+ const c=captionDefaults();
+ for(const k of Object.keys(c)){
+  const v=data?.[k];
+  if(typeof v!==typeof c[k])continue;
+  if(typeof v==='number'&&(!Number.isFinite(v)||v>1000||v<(k==='shift'?-1000:0)))throw Error('Dimension du cartel invalide.');
+  if(typeof v==='string'&&v.length>150)throw Error('Ligne trop longue.');
+  c[k]=v;
+ }
+ if(!/^#[a-f0-9]{6}$/i.test(c.ink)||!['Sans1','Script1'].includes(c.font)||!['left','right','center'].includes(c.align))throw Error('Style de cartel invalide.');
+ return c;
+}
+function fixedPaper(k=$('sizeMode').value){return Object.hasOwn(formats,k)||k==='free'}
+function photoPaper(k=$('sizeMode').value){return fixedPaper(k)&&(k==='free'||formats[k].length>2)}
+function choosePaper(k){
+ const f=formats[k];
+ if(f?.length>2){
+  [edition.w,edition.h,$('pixelSize').value,edition.zone,edition.top,edition.gap,edition.box,edition.bottom]=f;
+  edition.shift=0;
+  if(typeof lattice!=='undefined'){
+   Object.assign(lattice,{p:f[2],n:1,phase:'jonctions'});
+   if(!lattice.on&&colors.length){startGrid();return}
+  }
+ }
+ render();
+}
+function collectionUI(){
+ const slot=$('layoutPanel');
+ if(!slot?.querySelectorAll)return;
+ $('sizeMode').onchange=()=>choosePaper($('sizeMode').value);
+ for(const input of document.querySelectorAll('[data-ed]')){
+  const k=input.dataset.ed;
+  input.onchange=()=>{
+   if(k==='ink'||k==='enabled')$('filter').value='all';
+   edition[k]=input.type==='checkbox'?input.checked:input.type==='number'?number(input.id,+input.min,+input.max):input.value;
+   if(k==='bottom'){
+    const height=photoPaper()?(formats[$('sizeMode').value]?.[1]??edition.h):0;
+    if(height)edition.box=Math.max(0,height-edition.top-edition.zone-edition.gap-edition.bottom);
+   }
+   render();
+  };
+ }
+ $('captionPreset').onchange=()=>{
+  const preset=$('captionPreset').value;if(!preset)return;
+  const lines=['025 Pikachu','ピカチュウ','Pokémon Crystal','ポケットモンスター クリスタルバージョン'];
+  if(preset==='min')lines[1]=lines[3]='';
+  if(preset==='jp'){lines[0]='025 ピカチュウ';lines[1]=lines[2]=''}
+  lines.forEach((v,i)=>edition['line'+i]=v);
+  edition.enabled=true;$('captionPreset').value='';render();
+ };
+ for(const [id,fill] of [['pack',false],['repeatPack',true]])$(id).onclick=()=>{try{packSheet(fill)}catch(e){$('boardMsg').textContent=e.message}};
+ $('crop').onchange=$('boardGuides').onchange=refresh;
+}
+function layoutControls(){
+ const slot=$('layoutPanel');if(!slot)return;
+ slot.hidden=!photoPaper();$('freePaper').hidden=$('sizeMode').value!=='free';
+ $('captionBody').hidden=!edition.enabled;
+ for(const el of document.querySelectorAll('[data-ed]')){
+  const k=el.dataset.ed;el[el.type==='checkbox'?'checked':'value']=edition[k];
+ }
+ $('pageMargin').disabled=photoPaper();
+ $('layoutWarnings').textContent='';
+}
+function strokeGlyph(ch,font){
+ if(/\s/u.test(ch))return [ch==='　'?115:52,[]];
+ const latin=font==='Script1'?glyphScript1:glyphSans1;
+ if(Object.hasOwn(latin,ch))return latin[ch];
+ if(ch==='ー')return [115,[[13,54,94,54]]];
+ if(ch==='・')return [75,[[34,52,41,59]]];
+ if(ch==='。')return [60,[[12,83,19,77,26,83,19,90,12,83]]];
+ if(ch==='、')return [55,[[10,72,29,91]]];
+ if(ch==='œ'||ch==='Œ'){
+  const [a,b]=ch==='œ'?['o','e']:['O','E'],[w,st]=latin[a],[u,tail]=latin[b];
+  return [w+u-16,[...st,...tail.map(line=>line.map((v,i)=>i%2?v:v+w-16))]];
+ }
+ const [base,mark]=[...ch.normalize('NFD')],jp=glyphjp[base];
+ if(!jp)return null;
+ if(!mark)return jp;
+ const accent=mark==='\u3099'?[[88,9,97,19],[99,3,108,13]]:[[89,12,92,5,100,3,107,9,106,17,99,22,92,20,89,12]];
+ return [115,[...jp[1].map(s=>s.map((v,i)=>i%2?v:v*.89)),...accent]];
+}
+function captionGeometry(l,c){
+ if(!c.enabled)return [];
+ const missing=new Set(),rows=[];
+ for(let i=0;i<4;i++){
+  const text=c['line'+i].trim().normalize('NFC');if(!text)continue;
+  const size=c['size'+i];if(size<=0||size>100)throw Error('Taille de texte invalide.');
+  let x=0;const paths=[];
+  for(const ch of text){
+   const glyph=strokeGlyph(ch,c.font);
+   if(!glyph){missing.add(ch);continue}
+   const [advance,strokes]=glyph;
+   for(const s of strokes){
+    const pts=[];for(let j=0;j<s.length;j+=2)pts.push([x+s[j]*size/100,s[j+1]*size/100]);
+    paths.push(pts);
+   }
+   x+=advance*size/100;
+  }
+  if(!paths.length)continue;
+  const points=paths.flat(),xs=points.map(a=>a[0]),ys=points.map(a=>a[1]);
+  const left=Math.min(...xs),top=Math.min(...ys);
+  rows.push({paths,left,top,w:Math.max(...xs)-left,h:Math.max(...ys)-top});
+ }
+ if(missing.size)throw Error('Caractères sans tracé : '+[...missing].join(' ')+' — modifie le cartel avant export.');
+ if(!rows.length)return [];
+ const total=rows.reduce((h,r)=>h+r.h,0)+(rows.length-1)*c.leading;
+ const width=l.zone||l.pageWidth-2*l.pad,box=l.textHeight??c.box;
+ let y=(l.textY??l.pageHeight-box-c.bottom)+(box-total)/2+c.shift;
+ if(y<0||y+total>l.pageHeight||rows.some(r=>r.w>l.pageWidth))throw Error('Le cartel dépasse le papier. Réduis le texte ou décale-le.');
+ if(total+2*Math.abs(c.shift)>box||rows.some(r=>r.w>width))l.notes.push('Le cartel dépasse sa zone.');
+ if(y<l.offsetY+l.height&&y+total>l.offsetY)l.notes.push('Le cartel chevauche la zone occupée par le dessin.');
+ const out=[];let risk=0;
+ for(const r of rows){
+  const x=(l.pageWidth-width)/2+(width-r.w)*({left:0,center:.5,right:1}[c.align]);
+  if(x<0||x+r.w>l.pageWidth)throw Error('Cartel hors papier.');
+  for(const pts of r.paths){
+   const points=pts.map(([u,v])=>[fmt(x+u-r.left-l.offsetX),fmt(y+v-r.top-l.offsetY)]);
+   const len=points.slice(1).reduce((a,p,i)=>a+Math.hypot(p[0]-points[i][0],p[1]-points[i][1]),0);
+   if(len<.00001)continue;
+   if(len<.7)risk++;
+   out.push(pathD({points}));
+  }
+  y+=r.h+c.leading;
+ }
+ if(risk)l.notes.push(risk+' traits du cartel sous 0,7 mm'+($('fcmFilterSmall').checked?' retirés en FCM.':' à vérifier sur la machine.'));
+ return out;
+}
+function composePaper(l){
+ const c=edition,k=$('sizeMode').value,f=formats[k];
+ l.notes=[];l.inks=colors;l.letters=[];l.captionIndex=-1;
+ if(fixedPaper(k)){
+  [l.pageWidth,l.pageHeight]=f||[c.w,c.h];
+  if(l.pageWidth<1||l.pageHeight<1)throw Error('Format de papier invalide.');
+  if(photoPaper(k)){
+   l.zone=c.zone;l.zoneY=c.top;l.textY=c.top+c.zone+c.gap;l.textHeight=c.box;
+   const surplus=l.pageHeight-l.textY-c.box-c.bottom;
+   if(surplus<-.00001||c.zone>l.pageWidth)l.notes.push('Les zones dépassent le format. Vérifie les marges.');
+   if(surplus>.00001)l.notes.push(fmt(surplus)+' mm libres sous la marge basse minimale.');
+  }else{
+   l.zone=Math.min(l.pageWidth,l.pageHeight)-2*l.pad;l.zoneY=l.pad;
+  }
+  l.offsetX=fmt((l.pageWidth-l.width)/2);l.offsetY=fmt(l.zoneY+(l.zone-l.height)/2);
+  if(l.width>l.zone+1e-8||l.height>l.zone+1e-8)l.notes.push('Dessin plus grand que la zone de '+fmt(l.zone)+' mm. Pixel conservé.');
+  if(l.offsetX<0||l.offsetY<0||l.offsetY+l.height>l.pageHeight+.00001)throw Error('Le dessin dépasse le papier. Réduis le pixel ou choisis un autre format.');
+ }
+ if(c.enabled){
+  l.letters=captionGeometry(l,c);
+  if(l.letters.length){
+   const key=c.ink.toLowerCase(),black=key==='#000000';
+   let i=colors.findIndex(t=>t.enabled&&t.color.toLowerCase()===key&&(!penEnabled()||chosenPen(t.color,t.penId).id===chosenPen(key).id));
+   if(i<0)i=colors.findIndex(t=>t.enabled&&(penEnabled()?chosenPen(t.color,t.penId).id===chosenPen(key).id:black&&/^#([0-2][0-9a-f]){3}$/i.test(t.color)));
+   if(i<0){i=colors.length;l.inks=[...colors,{enabled:true,color:key,count:0}]}
+   l.captionIndex=i;
+  }
+ }
+ return l;
+}
+function artPaths(i,l){
+ const original=i<colors.length?makePaths(i,l.s):[];
+ const paths=i<colors.length&&$('optimize').checked?optimizePaths(original,i,l.s):original;
+ const letters=l.captionIndex===i?l.letters:[];
+ return {original:original.concat(letters),paths:paths.concat(letters)};
+}
+function guideRect(x,y,w,h,color='#008b91'){
+ return '<rect x="'+x+'" y="'+y+'" width="'+Math.max(0,w)+'" height="'+Math.max(0,h)+'" stroke="'+color+'" stroke-width=".28" stroke-dasharray="1.5 1" fill="none"/>';
+}
+function paperInfo(l,fcm){
+ if(!l)return;
+ const {pageWidth:w,pageHeight:h,zone:z,notes}=l;
+ if(w>296||h>296)notes.push('Tapis 12″ · zone utile centrée de 296 mm. Le FCM retranche la demi-différence sur chaque axe dépassant 296 mm.');
+ if(w>296||h>296){
+  const lines=l.inks.flatMap((c,i)=>c.enabled?fcmGeometry(i,l).lines:[]);
+  if(outOfMat(lines,w,h))notes.push('Hors zone utile. Désactive le cadre FCM si tu découpes le papier à la main.');
+ }
+ $('layoutWarnings').textContent=notes.join(' ');
+ const extra=$('filter').querySelector?.('option[data-caption]');
+ if(l.captionIndex===colors.length&&!extra&&typeof Option!=='undefined'){
+  const option=new Option('Cartel · '+edition.ink,colors.length);option.dataset.caption='1';$('filter').append(option);
+ }else if(extra&&l.captionIndex!==colors.length){extra.remove?.()}
+ if(!edition.guides)return;
+ let guides=guideRect(0,0,w,h,'#67737a')+guideRect(l.offsetX,l.offsetY,l.width,l.height,'#868686');
+ if(z)guides+=guideRect((w-z)/2,l.zoneY,z,z);
+ if(l.textY!=null||edition.enabled)guides+=guideRect((w-(z||w))/2,l.textY??h-edition.box-edition.bottom,z||w,edition.box,'#bd7320');
+ if(w>296||h>296)guides+=guideRect(Math.max(0,(w-296)/2),Math.max(0,(h-296)/2),Math.min(w,296),Math.min(h,296),'#c53e3e');
+ $('preview').querySelector('svg').insertAdjacentHTML('beforeend','<g pointer-events="none">'+guides+'</g>');
+}
+function outOfMat(lines,w,h){
+ const dx=Math.max(0,(w-296)/2),dy=Math.max(0,(h-296)/2);
+ return lines.some(l=>l.points.some(([x,y])=>x<dx-1e-6||x>w-dx+1e-6||y<dy-1e-6||y>h-dy+1e-6));
+}
+const sheetPlans={p10:[100,150,2,2],p13:[180,130,1,2],p15:[200,150,1,2],p20:[200,300,1,1]};
+function turnSheetItem(t){
+ for(const l of t.lines)l.points=l.points.map(([x,y])=>[t.h-y,x]);
+ if(t.fcmBase)t.turns=(t.turns+1)%4;
+ [t.w,t.h]=[t.h,t.w];
+}
+function packSheet(fill){
+ const k=$('plan').value,[w,h,cols,rows]=sheetPlans[k],capacity=cols*rows;
+ if(!items.length)throw Error('Ajoute un projet au collage.');
+ if(items.length>capacity)throw Error('Trop de projets pour cette planche.');
+ const list=structuredClone(items);
+ if(fill)while(list.length<capacity)list.push(structuredClone(current()||items[0]));
+ const small=$('precut').checked;
+ const W=small?200:240,H=small?300:320;
+ list.forEach((t,i)=>{
+  if(Math.abs(t.w-h)<.001&&Math.abs(t.h-w)<.001)turnSheetItem(t);
+  if(Math.abs(t.w-w)>.001||Math.abs(t.h-h)>.001)throw Error('Format incompatible pour '+t.name+' — aucun redimensionnement appliqué.');
+  t.x=(W-cols*w)/2+i%cols*w;t.y=(H-rows*h)/2+Math.floor(i/cols)*h;
+  t.cuts=$('packFrames').checked;
+ });
+ items=list;active=0;$('bw').value=W;$('bh').value=H;refresh();
+}
+function marks(){
+ if(!$('crop').checked)return [];
+ const paths=new Map();
+ for(const t of items)for(const x of [t.x,t.x+t.w])for(const y of [t.y,t.y+t.h]){
+  const sx=x===t.x?-1:1,sy=y===t.y?-1:1;
+  for(const [a,b] of [[sx,0],[0,sy]]){
+   // Shared seam on a pre-cut sheet: use a short inward cut at the trim line.
+   const edgeX=x===0||x===bw(),edgeY=y===0||y===bh();
+   let points=[[x,y],[x+a*3,y+b*3]];
+   if(a&&edgeX&&!edgeY)points=[[x,y],[x-a*3,y]];
+   if(b&&edgeY&&!edgeX)points=[[x,y],[x,y-b*3]];
+   const [u,v]=points[1];
+   if(u<0||v<0||u>bw()||v>bh())continue;
+   if(items.some(r=>u>r.x&&u<r.x+r.w&&v>r.y&&v<r.y+r.h))continue;
+   const line={points,closed:false,cut:true,color:'#cc4934'};
+   paths.set(pathD(line),line);
+  }
+ }
+ return [...paths.values()];
+}
+function inkKey(l){return penEnabled()?chosenPen(l.color,l.penId).id:l.color.toLowerCase()}
+function sheetStats(){
+ const w=bw(),h=bh(),lines=marks(),keys=new Set(),boxes=new Set();let area=0,overlap=false;
+ for(const t of items){
+  const key=[t.x,t.y,t.w,t.h].join(',');
+  if(!boxes.has(key)){
+   for(const prev of boxes){
+    const [x,y,a,b]=prev.split(',').map(Number);
+    if(Math.min(x+a,t.x+t.w)>Math.max(x,t.x)+1e-6&&Math.min(y+b,t.y+t.h)>Math.max(y,t.y)+1e-6)overlap=true;
+   }
+   boxes.add(key);area+=t.w*t.h;
+  }
+  for(const l of t.lines){
+   if(l.cut&&!t.cuts)continue;
+   if(!l.cut)keys.add(inkKey(l));
+   lines.push({points:l.points.map(([x,y])=>[x+t.x,y+t.y])});
+  }
+ }
+ const bad=outOfMat(lines,w,h);
+ $('sheetStats').textContent=boxes.size+' dessin(s) · '+w+' × '+h+' mm · '+(overlap?'Chevauchement à corriger':fmt(area/100)+' cm² · '+(100*area/(w*h)).toFixed(1)+' % de la planche · '+(100*area/76800).toFixed(1)+' % du Canson')+' · '+keys.size+' stylos · '+Math.max(0,keys.size-1)+' changement(s) minimum.'+(h>305||w>305?' Papier trop grand pour le tapis carré. Prédécoupe requise.':'')+(bad?' Tracés hors des 296 × 296 mm utiles. Vérifie les contours et les repères.':'')+($('crop').checked&&!marks().length?' Aucun espace extérieur pour des repères.':'');
+ $('boardFcm').disabled||=bad||w>305||h>305;
+}
+function sheetGuides(){
+ const w=bw(),h=bh(),svg=$('board').querySelector('svg');
+ let html=marks().map(l=>svgLine(l,true)).join('');
+ if($('boardGuides').checked){
+  html+=items.map(t=>guideRect(t.x,t.y,t.w,t.h)).join('');
+  if(w>296||h>296)html+=guideRect(Math.max(0,(w-296)/2),Math.max(0,(h-296)/2),Math.min(w,296),Math.min(h,296),'#c53e3e');
+ }
+ svg.querySelector('[data-sheet-guides]')?.remove();
+ if(html)svg.insertAdjacentHTML('beforeend','<g data-sheet-guides="1" pointer-events="none">'+html+'</g>');
+}
