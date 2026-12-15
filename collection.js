@@ -248,7 +248,7 @@ function marks(){
    const [u,v]=points[1];
    if(u<0||v<0||u>bw()||v>bh())continue;
    if(items.some(r=>u>r.x&&u<r.x+r.w&&v>r.y&&v<r.y+r.h))continue;
-   const line={points,closed:false,cut:true,color:'#cc4934'};
+   const line={points,registration:true,closed:false,cut:true,color:'#cc4934'};
    paths.set(pathD(line),line);
   }
  }
@@ -263,6 +263,19 @@ function machineCuts(cuts,w,h){
  const result=new Map(),edges=new Map();
  let adjusted=false;
  for(const l of cuts){
+  if(l.registration){
+   const [[x,y],[u,v]]=l.points,vertical=x===u,pos=vertical?x:y;
+   const min=vertical?dy:dx,max=(vertical?h:w)-min,margin=vertical?dx:dy;
+   if(pos===0||pos===(vertical?w:h))continue;
+   if(pos<margin||pos>(vertical?w:h)-margin||max-min<3){adjusted=true;continue}
+   const start=Math.min(vertical?y:x,vertical?v:u);
+   const lo=Math.max(min,Math.min(start,max-3)),hi=lo+3;
+   if(lo!==start)adjusted=true;
+   const key=vertical+':'+pos;
+   if(!edges.has(key))edges.set(key,[]);
+   edges.get(key).push({vertical,pos,lo,hi,l});
+   continue;
+  }
   const pts=l.points,xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);
   const a=Math.min(...xs),b=Math.max(...xs),c=Math.min(...ys),d=Math.max(...ys);
   // Only adapt rectangular trim frames. Preserve arbitrary imported cutting paths.
@@ -316,7 +329,16 @@ function sheetStats(){
  const bad=outOfMat(lines,w,h)||outOfMat(trim.lines,w,h);
  $('sheetStats').textContent=boxes.size+' dessin(s) · '+w+' × '+h+' mm · '+(overlap?'Chevauchement à corriger':fmt(area/100)+' cm² · '+(100*area/(w*h)).toFixed(1)+' % de la planche · '+(100*area/76800).toFixed(1)+' % du Canson')+' · '+keys.size+' stylos · '+Math.max(0,keys.size-1)+' changement(s) minimum.'+(h>305||w>305?' Papier trop grand pour le tapis carré. Prédécoupe requise.':'')+(bad?' Tracés hors des 296 × 296 mm utiles. Vérifie les contours et les repères.':'')+($('crop').checked&&!marks().length?' Aucun espace extérieur pour des repères.':'');
  $('sheetStats').textContent+=' FCM · '+trim.lines.length+' tracé(s) de découpe.'+(trim.adjusted?' Papier prédécoupé requis. Bords de feuille omis, coupes limitées aux 296 mm centraux. Finir les extrémités à la main.':'');
- $('boardFcm').disabled||=bad||w>305||h>305||(!lines.length&&!trim.lines.length);
+ const reason=!items.length?'Ajoute un dessin au collage.':
+  w>305||h>305?'Feuille trop grande pour le tapis. Sélectionne la prédécoupe 200 × 300 mm puis replace les projets.':
+  items.some(outside)?'Un élément dépasse de la feuille. Repositionne-le.':
+  outOfMat(lines,w,h)?'Un dessin dépasse la zone utile de 296 mm. Rapproche-le du centre.':
+  bad?'Une découpe importée dépasse la zone utile de 296 mm. Rapproche son élément du centre.':
+  !lines.length&&!trim.lines.length?'Aucun tracé dans la zone utile.':'';
+ $('boardFcm').disabled=!!reason;
+ $('boardFcm').title=reason;
+ const msg=$('fcmReason');
+ if(msg)msg.textContent=reason?'FCM indisponible · '+reason:'';
 }
 function sheetGuides(){
  const w=bw(),h=bh(),svg=$('board').querySelector('svg');
