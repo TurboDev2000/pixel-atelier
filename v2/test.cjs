@@ -214,6 +214,18 @@ for(const [k,n] of [['p10',4],['p13',2],['p15',2],['p20',1]]){
   const cuts=readFCM(file.content.buffer,'a.fcm').lines.filter(l=>l.cut);
   assert.equal(cuts.length,({p10:2,p15:1,p13:5,p20:0})[k]);
  }
+ $('crop').checked=true;
+ for(const keep of [false,true]){
+  items.forEach(t=>t.cuts=keep);
+  $('boardFcm').disabled=true;sheetStats();assert.equal($('boardFcm').disabled,false);
+  boardExport('fcm');
+  for(const file of saved){
+   const decoded=readFCM(file.content.buffer,'a.fcm').lines;
+   assert.ok(!outOfMat(decoded,200,296));
+   if(k==='p10'&&keep)assert.equal(decoded.filter(l=>l.cut).length,2);
+  }
+ }
+ $('crop').checked=false;
  zipFiles=z;
 }
 restoreProject(legacy);assert.equal(edition.enabled,false);assert.equal(buildSVG().svg,baseline);
