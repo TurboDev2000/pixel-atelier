@@ -122,9 +122,17 @@ function emott(color){
  return emottPalette.reduce((a,b)=>distance(a)<=distance(b)?a:b)
 }
 function penTag(color,id){return chosenPen(color,id).name.replace(/^Bleu turquoise$/,'Turquoise').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ +/g,'-')}
+function fcmPenPrefix(name){
+ const tail=name.replace(/^\d+-/,'');
+ if(tail===name)return;
+ for(const p of [...emottPalette].sort((a,b)=>b.name.length-a.name.length)){
+  const tag=penTag(p.hex,p.id)+'-';
+  for(const prefix of [p.id+'-'+tag,tag])if(tail.startsWith(prefix))return {pen:p,base:tail.slice(prefix.length)};
+ }
+}
 function orderedFCM(files){
  const sorted=files.map(file=>({...file,light:file.ink?(penEnabled()?chosenPen(file.ink,file.penId).lab:oklab(file.ink))[0]:-1})).sort((a,b)=>b.light-a.light);
- return sorted.map(({ink,name,content,penId},i)=>({name:String(i+1).padStart(String(files.length).length,'0')+(penEnabled()?'-':'_')+(ink&&penEnabled()?penTag(ink,penId)+'-':'')+name,content}))
+ return sorted.map(({ink,name,content,penId},i)=>({name:String(i+1).padStart(String(files.length).length,'0')+(penEnabled()?'-':'_')+(ink&&penEnabled()?chosenPen(ink,penId).id+'-'+penTag(ink,penId)+'-':'')+name,content}))
 }
 const penById=new Map(emottPalette.map(p=>[p.id,p])),stockKey='pixel-atelier-emott-v1';
 let owned=new Set(),pickTarget;
@@ -527,7 +535,7 @@ function readFCM(buf,name){
  if(new TextDecoder().decode(buf.slice(0,8))!=='#FCM0100')fail();
  pos=16+u();if(u()!==16)fail();pos+=16;
  const n=u();if(n>65535)fail();const offsets=Array.from({length:n},u),total=u();if(u()!==n)fail();pos+=2*n;const base=pos;if(base+total>buf.byteLength)fail();
- const importedPen=[...emottPalette].sort((a,b)=>b.name.length-a.name.length).find(p=>/^\d+-/.test(name)&&name.replace(/^\d+-/,'').startsWith(penTag(p.hex)+'-'));
+ const importedPen=fcmPenPrefix(name)?.pen;
  const lines=[],color='#'+(name.match(/-([0-9a-f]{6})(?:-EMOTT-[a-z-]+)?(?:-[BPS])?\.fcm$/i)?.[1]||'101010').toLowerCase();
  let xmax=0,ymax=0,xmin=0,ymin=0,budget=1500000;
  for(let i=0;i<n;i++){pos=base+offsets[i]+16;const [a,b,c,d,tx,ty]=u()?Array.from({length:6},f):[1,0,0,1,0,0];pos+=12;const label=u();pos+=label;const count=u();
@@ -577,7 +585,7 @@ function readSVG(text,name){
 function passBase(name){
  const bare=name.replace(/-\d+-[a-f0-9]{6}(?:-EMOTT-[a-z-]+)?(?:-[BPS])?\.(fcm|svg)$/i,'');
  if(!/\.fcm$/i.test(name))return bare;
- for(const p of [...emottPalette].sort((a,b)=>b.name.length-a.name.length)){const prefix=penTag(p.hex)+'-';const tail=bare.replace(/^\d+-/,'');if(tail!==bare&&tail.startsWith(prefix))return tail.slice(prefix.length)}
+ const match=fcmPenPrefix(bare);if(match)return match.base;
  return bare.replace(/^\d+_(?=.+)/,'')
 }
 // Join passes in their shared FCM coordinate system, independent of file order.
