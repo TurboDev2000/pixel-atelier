@@ -85,9 +85,14 @@ function strokeGlyph(ch,font){
  }
  const [base,mark]=[...ch.normalize('NFD')],jp=glyphjp[base];
  if(!jp)return null;
- if(!mark)return jp;
- const accent=mark==='\u3099'?[[88,9,97,19],[99,3,108,13]]:[[89,12,92,5,100,3,107,9,106,17,99,22,92,20,89,12]];
- return [115,[...jp[1].map(s=>s.map((v,i)=>i%2?v:v*.89)),...accent]];
+ // Optical variants of the short strokes for 3.2 mm plotter lettering.
+ // Derived from KanjiVG © Ulrich Apel, CC BY-SA 3.0, like jp.js.
+ const strokes=base==='ッ'?[[20,42,26,52,29,64],[44,36,51,46,54,58],jp[1][2]]:
+  base==='シ'?[[28,14,42,21,51,30],[14,40,28,46,38,55],jp[1][2]]:
+  base==='ン'?[[23,23,35,31,43,40],jp[1][1]]:jp[1];
+ if(!mark)return [jp[0],strokes];
+ const accent=mark==='\u3099'?[[74,13,90,31],[93,2,109,20]]:[[89,12,92,5,100,3,107,9,106,17,99,22,92,20,89,12]];
+ return [115,[...strokes.map(s=>s.map((v,i)=>i%2?v:v*.89)),...accent]];
 }
 function captionGeometry(l,c){
  if(!c.enabled)return [];
@@ -124,7 +129,7 @@ function captionGeometry(l,c){
   const x=(l.pageWidth-width)/2+(width-r.w)*({left:0,center:.5,right:1}[c.align]);
   if(x<0||x+r.w>l.pageWidth)throw Error('Cartel hors papier.');
   for(const pts of r.paths){
-   const points=pts.map(([u,v])=>[fmt(x+u-r.left-l.offsetX),fmt(y+v-r.top-l.offsetY)]);
+   const points=pts.map(([u,v])=>[fmt(x+u-r.left-l.offsetX),fmt(y+v-r.top-l.offsetY)]).filter(([a,b],i,list)=>!i||a!==list[i-1][0]||b!==list[i-1][1]);
    const len=points.slice(1).reduce((a,p,i)=>a+Math.hypot(p[0]-points[i][0],p[1]-points[i][1]),0);
    if(len<.00001)continue;
    if(len<.7)risk++;
