@@ -5,7 +5,7 @@ const formats={
  s15:[150,150],s20:[200,200],s30:[300,300]
 };
 const captionDefaults=()=>({w:100,h:150,zone:84,top:10,gap:10,box:30,bottom:16,enabled:false,
- guides:false,font:'Sans1',align:'center',ink:'#000000',leading:1.6,shift:0,
+ vertical:'top',guides:false,font:'Sans1',align:'center',ink:'#000000',leading:1.6,shift:0,
  line0:'',line1:'',line2:'',line3:'',size0:4.5,size1:4,size2:3.1,size3:3.2});
 let edition=captionDefaults();
 function readEdition(data){
@@ -18,6 +18,7 @@ function readEdition(data){
   c[k]=v;
  }
  if(!/^#[a-f0-9]{6}$/i.test(c.ink)||!['Sans1','Script1'].includes(c.font)||!['left','right','center'].includes(c.align))throw Error('Style de cartel invalide.');
+ if(!['top','middle','bottom'].includes(c.vertical))c.vertical='top';
  return c;
 }
 function fixedPaper(k=$('sizeMode').value){return Object.hasOwn(formats,k)||k==='free'}
@@ -64,6 +65,8 @@ function collectionUI(){
 function layoutControls(){
  const slot=$('layoutPanel');if(!slot)return;
  slot.hidden=!photoPaper();$('freePaper').hidden=$('sizeMode').value!=='free';
+ const placement=$('verticalPlacement');
+ if(placement)placement.hidden=edition.enabled||!photoPaper()||($('sizeMode').value==='free'&&edition.w===edition.h);
  $('captionBody').hidden=!edition.enabled;
  for(const el of document.querySelectorAll('[data-ed]')){
   const k=el.dataset.ed;el[el.type==='checkbox'?'checked':'value']=edition[k];
@@ -148,9 +151,15 @@ function composePaper(l){
   if(l.pageWidth<1||l.pageHeight<1)throw Error('Format de papier invalide.');
   if(photoPaper(k)){
    l.zone=c.zone;l.zoneY=c.top;l.textY=c.top+c.zone+c.gap;l.textHeight=c.box;
+   if(!c.enabled&&l.pageWidth!==l.pageHeight){
+    if(c.vertical==='middle')l.zoneY=(l.pageHeight-c.zone)/2;
+    if(c.vertical==='bottom')l.zoneY=l.pageHeight-c.bottom-c.zone;
+    if(l.zoneY<0||l.zoneY+c.zone>l.pageHeight||c.zone>l.pageWidth)l.notes.push('La zone de dessin dépasse le papier.');
+   }else{
    const surplus=l.pageHeight-l.textY-c.box-c.bottom;
    if(surplus<-.00001||c.zone>l.pageWidth)l.notes.push('Les zones dépassent le format. Vérifie les marges.');
    if(surplus>.00001)l.notes.push(fmt(surplus)+' mm libres sous la marge basse minimale.');
+   }
   }else{
    l.zone=Math.min(l.pageWidth,l.pageHeight)-2*l.pad;l.zoneY=l.pad;
   }
@@ -195,7 +204,7 @@ function paperInfo(l,fcm){
  if(!edition.guides)return;
  let guides=guideRect(0,0,w,h,'#67737a')+guideRect(l.offsetX,l.offsetY,l.width,l.height,'#868686');
  if(z)guides+=guideRect((w-z)/2,l.zoneY,z,z);
- if(l.textY!=null||edition.enabled)guides+=guideRect((w-(z||w))/2,l.textY??h-edition.box-edition.bottom,z||w,edition.box,'#bd7320');
+ if(edition.enabled)guides+=guideRect((w-(z||w))/2,l.textY??h-edition.box-edition.bottom,z||w,edition.box,'#bd7320');
  if(w>296||h>296)guides+=guideRect(Math.max(0,(w-296)/2),Math.max(0,(h-296)/2),Math.min(w,296),Math.min(h,296),'#c53e3e');
  $('preview').querySelector('svg').insertAdjacentHTML('beforeend','<g pointer-events="none">'+guides+'</g>');
 }
