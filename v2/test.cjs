@@ -8,7 +8,7 @@ function load(path){
  function field(id){
   return els[id]??={value:({pen:.4,filter:'all',width:64,pixelSize:2,pageMargin:0,sizeMode:'sheet',previewMode:'svg',bw:296,bh:296,profile:'classic'})[id]??'',
    type:['optimize','frame','fcmFrame','fcmFilterSmall'].includes(id)?'checkbox':'text',
-   textContent:'',checked:false,addEventListener:noop,querySelectorAll:empty,querySelector:()=>({insertAdjacentHTML:noop}),
+   textContent:'',checked:false,addEventListener:(type,fn)=>{if(type==='keydown')field(id).keyFn=fn},querySelectorAll:empty,querySelector:()=>({insertAdjacentHTML:noop}),
    parentElement:{nextElementSibling:{}},previousElementSibling:{},closest:()=>({}),replaceChildren:noop,append:noop};
  }
  const ctx=vm.createContext({document:{getElementById:field,createElement:()=>({}),querySelectorAll:empty,body:{classList:{toggle:noop}}},
@@ -232,3 +232,18 @@ restoreProject(legacy);assert.equal(edition.enabled,false);assert.equal(buildSVG
 console.log(modern?'V2':'V1','OK photos, cartels, kana, kanji, exports, Canson, rotations, legacy');
 }
 `);
+for(const execute of [classic,run])execute(`
+{
+ const s=$('species'),grid=$('sprites');
+ s.options=[1,3,7];s.selectedIndex=0;
+ Object.defineProperty(s,'value',{get(){return String(s.options[s.selectedIndex]||'')}});
+ grid.children=[];dex={data:{1:{},3:{},7:{}}};
+ showSprites();assert.ok($('prevDex').disabled);
+ $('nextDex').onclick();assert.equal(s.value,'3');
+ $('dex').keyFn({key:'ArrowRight',target:s,preventDefault:()=>{}});stepDex(1);assert.equal(s.value,'7');assert.ok($('nextDex').disabled);
+ $('prevDex').onclick();assert.equal(s.value,'3');
+ s.options=[];s.selectedIndex=-1;showSprites();stepDex(1);
+ assert.ok($('prevDex').disabled&&$('nextDex').disabled);
+}
+`);
+console.log('V1/V2 OK navigation catalogue filtré, limites et liste vide');
