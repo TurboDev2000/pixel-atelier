@@ -2,7 +2,8 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 function load(path){
  const html=fs.readFileSync(path,'utf8');
- const script=html.match(/<script>([\s\S]*)<\/script>/)[1].replaceAll('safe(()=>importImage(DEMO))();','');
+ const shared=['Sans1','Script1','jp','collection'].map(k=>fs.readFileSync(__dirname+'/../'+k+'.js','utf8')).join('\n');
+ const script=shared+'\n'+html.match(/<script>([\s\S]*)<\/script>/)[1].replaceAll('safe(()=>importImage(DEMO))();','');
  const els={},empty=()=>[],noop=()=>{};
  function field(id){
   return els[id]??={value:({pen:.4,filter:'all',width:64,pixelSize:2,pageMargin:0,sizeMode:'sheet',previewMode:'svg',bw:296,bh:296,profile:'classic'})[id]??'',
@@ -136,3 +137,62 @@ if(process.argv[2])for(const [i,p] of JSON.parse(fs.readFileSync(process.argv[2]
  run('restoreProject('+JSON.stringify(p)+');startGrid();lattice.p=2.8;lattice.n=2;render();');
  fs.writeFileSync('proof'+i+'.svg',run('buildSVG().svg'));
 }
+for(const runner of [classic,run])runner(`
+{
+const modern=typeof lattice!=='undefined';
+W=H=3;ids=[0,1,2,0,1,2,0,1,2];source=DEMO;
+colors=['#000000','#ff6600','#0044ee'].map((color,i)=>({color,mode:'outline',group:'zone',count:3,angle:45,enabled:true,spacing:1.3,diameter:.55,margin:.08}));
+edition=captionDefaults();if(modern)lattice=freshSync();
+$('sizeMode').value='sheet';$('pixelSize').value=2;$('optimize').checked=false;
+automaticColorRules();const baseline=buildSVG().svg;$('save').onclick();const legacy=JSON.parse(saved);delete legacy.edition;
+for(const k of Object.keys(formats)){
+ $('sizeMode').value=k;choosePaper(k);edition.enabled=false;
+ const [w,h,p,z,top]=formats[k],l=drawingLayout();
+ assert.equal(l.pageWidth,w);assert.equal(l.pageHeight,h);
+ assert.equal(l.letters.length,0);assert.equal(l.offsetX,(w-W*l.s)/2);
+ if(!p)continue;
+ assert.equal(l.s,p);assert.equal(l.offsetY,top+(z-H*p)/2);
+ if(modern){assert.equal(lattice.phase,'jonctions');assert.equal(lattice.n,1)}
+ else assert.ok(colors.every(c=>c.spacing===1.3));
+ Object.assign(edition,{enabled:true,line0:'025 Pikachu',line1:'ピカチュウ',line2:'Pokémon Crystal',line3:'ポケットモンスター クリスタルバージョン'});
+ const a=buildSVG(),g=a.layout;
+ assert.equal(g.captionIndex,0);assert.ok(g.letters.length>40);assert.ok(!a.svg.includes('<text'));
+ assert.equal(colorExportFiles().length,3);
+ for(const d of g.letters)assert.ok(a.svg.includes(d)&&buildSVG(0).svg.includes(d));
+ for(let i=0;i<3;i++){
+  const svg=buildSVG(i).svg;
+  assert.ok(svg.includes('translate('+g.offsetX+' '+g.offsetY+')'));
+  for(const d of makePaths(i,l.s))assert.ok(svg.includes(d));
+ }
+ $('fcmFrame').checked=false;$('fcmFilterSmall').checked=false;
+ const fcm=buildFCM(0);assert.equal(fcm.count,makePaths(0,l.s).length+g.letters.length);
+ $('save').onclick();const example=JSON.parse(saved);restoreProject(example);assert.equal(buildSVG().svg,a.svg);
+ assert.equal(fromProject(example,'A').lines.length,fromEditor('A').lines.length);
+ edition.line1='';edition.line3='';const two=drawingLayout().letters;
+ edition.line1=edition.line2;edition.line2='';edition.size1=edition.size2;
+ assert.deepEqual(drawingLayout().letters,two);edition.size1=4;
+ edition.line1='あいう日本語';assert.ok(drawingLayout().letters.length);
+ edition.line1='😀';assert.throws(()=>drawingLayout(),/sans tracé/);
+ edition.line1='';edition.ink='#13c544';assert.equal(drawingLayout().inks.length,4);edition.ink='#000000';
+ if(k==='p10'){
+  W=H=56;assert.equal(drawingLayout().offsetX,8);assert.equal(drawingLayout().offsetY,10);
+  W=57;assert.ok(drawingLayout().notes.some(x=>x.includes('plus grand')));W=H=3;
+ }
+}
+$('sizeMode').value='free';edition.w=123;edition.h=198;assert.equal(drawingLayout().pageHeight,198);
+for(const [k,n] of [['p10',4],['p13',2],['p15',2],['p20',1]]){
+ $('sizeMode').value=k;choosePaper(k);edition.enabled=true;edition.line0='025 Pikachu';
+ $('plan').value=k;$('precut').checked=true;$('packFrames').checked=false;
+ active=0;items=[fromEditor('test')];const original=structuredClone(items[0]);
+ const realRefresh=refresh;refresh=()=>{};packSheet(true);refresh=realRefresh;
+ assert.equal(items.length,n);assert.ok(!items.some(outside));assert.equal(bw(),200);assert.equal(bh(),300);
+ if(k==='p15'||k==='p13')items[0].lines.forEach((l,i)=>l.points.forEach(([x,y],j)=>{
+  const [u,v]=original.lines[i].points[j];assert.equal(x,original.h-v);assert.equal(y,u);
+ }));
+ $('crop').checked=true;assert.ok(marks().every(l=>l.cut));$('crop').checked=false;
+ const z=zipFiles;zipFiles=list=>list;boardExport('fcm');assert.equal(saved.length,3);zipFiles=z;
+}
+restoreProject(legacy);assert.equal(edition.enabled,false);assert.equal(buildSVG().svg,baseline);
+console.log(modern?'V2':'V1','OK photos, cartels, kana, kanji, exports, Canson, rotations, legacy');
+}
+`);
