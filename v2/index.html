@@ -88,7 +88,7 @@
 <label>Couleur du tracé<select id="inks"></select></label><input id="ink" aria-label="Nouvelle couleur du tracé" type="color"><div id="boardHint" class="penHint"></div><label><input type="checkbox" id="keepCuts"> Inclure les découpes de cet élément</label></fieldset></section></aside>
 <article><section><div class="toolbar"><h2>Collage</h2><label><input type="checkbox" id="emottBoard"> Aperçu couleurs EMOTT</label><input id="boardName" aria-label="Nom du collage" value="collage"><button id="boardSvg">Exporter le SVG</button><button id="boardColors" class="secondary">SVG par couleur (.zip)</button><button id="boardFcm">FCM par couleur (.zip)</button><button class="secondary" id="boardSave">Sauver le collage</button><label>Ouvrir un collage<input type="file" id="boardOpen" accept=".json"></label></div>
 <p class="muted"><span class="plainOnly">Un FCM par couleur exacte, du plus clair au plus foncé. </span><span class="pensOnly">Le ZIP FCM est numéroté du feutre EMOTT le plus clair au plus foncé sur tout le collage. Un seul FCM par feutre EMOTT pour tous les dessins, en tenant compte des choix manuels. Les SVG sont regroupés par couleur exacte. Chaque passage inclut les découpes activées, à lancer uniquement après le dernier stylo. Les cadres identiques superposés sont dédoublés. FCM expérimental · seuls les tracés dans la zone utile de 296 × 296 mm sont acceptés.</p><div id="board" class="view"></div><div id="boardMsg" role="status" class="status"></div></section></article></main>
-<canvas id="canvas" hidden></canvas><script src="../Sans1.js"></script><script src="../Script1.js"></script><script src="../jp.js"></script><script src="../collection.js?v=vertical1"></script><script>
+<canvas id="canvas" hidden></canvas><script src="../Sans1.js"></script><script src="../Script1.js"></script><script src="../jp.js"></script><script src="../collection.js?v=trim1"></script><script>
 'use strict';
 function v2Read(k){return localStorage.getItem('v2:'+k)??localStorage.getItem(k)}
 function v2Store(k,v){localStorage.setItem('v2:'+k,v)}
@@ -665,7 +665,7 @@ function boardData(){
  for(const [index,t] of items.entries()){if(outside(t))throw Error('Un élément dépasse de la feuille.');
  for(const l of t.lines){if(l.cut&&!t.cuts)continue;const line={...l,points:l.points.map(([x,y])=>[x+t.x,y+t.y])};
  if(line.points.some(([x,y])=>x<-.001||y<-.001||x>bw()+.001||y>bh()+.001))throw Error('Un tracé dépasse de la feuille.');
- if(line.cut)cuts.set(pathD(line),line);else{const key=(index+1)+'-'+line.color.slice(1)+(typeof line.passSlot==='string'&&/^\d+$/.test(line.passSlot)?'-'+line.passSlot:'');if(!map.has(key))map.set(key,[]);map.get(key).push(line)}
+ if(line.cut)cuts.set(pathD(line),{...line,trimFrame:isTrimFrame(l,t)});else{const key=(index+1)+'-'+line.color.slice(1)+(typeof line.passSlot==='string'&&/^\d+$/.test(line.passSlot)?'-'+line.passSlot:'');if(!map.has(key))map.set(key,[]);map.get(key).push(line)}
  }}
  if(!map.size&&!cuts.size)throw Error('Aucun tracé actif.');
  return {map,cuts:[...cuts.values()]}
@@ -680,6 +680,8 @@ function boardExport(kind){
  }
  const svg=entries=>'<svg xmlns="http://www.w3.org/2000/svg" width="'+bw()+'mm" height="'+bh()+'mm" viewBox="0 0 '+bw()+' '+bh()+'" stroke-width=".3" stroke-linecap="round" fill="none">'+entries.map(([key,lines])=>'<g id="ink-'+key+'">'+lines.map(l=>svgLine(l)).join('')+'</g>').join('')+'<g id="cut">'+cuts.map(l=>svgLine(l)).join('')+'</g></svg>';
  if(kind==='full')return download(base+'.svg',svg([...passes]),'image/svg+xml');
+ const fcmCuts=kind==='fcm'?machineCuts(cuts,bw(),bh()).lines:cuts;
+ if(!passes.size&&!fcmCuts.length)throw Error('Aucune découpe dans la zone utile.');
  const entries=passes.size?[...passes]:[['CUT',[]]];
  const files=entries.map(([key,lines],i)=>{
   const ink=lines[0]?.color,penId=ink&&kind==='fcm'?key:undefined;
@@ -687,7 +689,7 @@ function boardExport(kind){
   const role=lines[0]?.passRole;
   const suffix=kind==='fcm'&&['B','P','S'].includes(role)&&lines.every(l=>l.passRole===role)?'-'+role:'';
   const name=base+'-'+String(i+1).padStart(2,'0')+'-'+(color?color.slice(1).toUpperCase()+suffix:'CUT')+'.'+kind;
-  return {name,ink:color,penId,content:kind==='svg'?svg([[key,lines]]):fcmEncode([...lines,...cuts],{pageWidth:bw(),pageHeight:bh()})}
+  return {name,ink:color,penId,content:kind==='svg'?svg([[key,lines]]):fcmEncode([...lines,...fcmCuts],{pageWidth:bw(),pageHeight:bh()})}
  });
  download(base+'-'+kind+'.zip',zipFiles(kind==='fcm'?orderedFCM(files):files),'application/zip')
 }
