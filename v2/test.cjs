@@ -166,6 +166,7 @@ for(const k of Object.keys(formats)){
  }
  $('fcmFrame').checked=false;$('fcmFilterSmall').checked=false;
  const fcm=buildFCM(0);assert.equal(fcm.count,makePaths(0,l.s).length+g.letters.length);
+ $('fcmFilterSmall').checked=true;const withCaption=buildFCM(0).count;edition.enabled=false;assert.equal(withCaption-buildFCM(0).count,g.letters.length);edition.enabled=true;$('fcmFilterSmall').checked=false;
  $('save').onclick();const example=JSON.parse(saved);restoreProject(example);assert.equal(buildSVG().svg,a.svg);
  assert.equal(fromProject(example,'A').lines.length,fromEditor('A').lines.length);
  edition.line1='';edition.line3='';const two=drawingLayout().letters;
