@@ -262,3 +262,57 @@ for(const execute of [classic,run])execute(`
 }
 `);
 console.log('V1/V2 OK noms FCM EMOTT, tri et réimport ancien/nouveau');
+for(const execute of [classic,run])execute(`
+{
+ mode='image';edition=captionDefaults();edition.smoothing=false;edition.aspect=.5;
+ const modern=typeof lattice!=='undefined';if(modern)lattice=freshSync();
+ $('width').value=60;$('sizeMode').value='s15';$('filter').value='all';$('optimize').checked=false;
+ $('fcmFrame').checked=false;$('fcmFilterSmall').checked=false;
+ colors=[{color:'#101010',enabled:true,mode:'horizontal',spacing:2,angle:45,group:'pixel',diameter:.5,margin:0}];
+ imageModeSettings(colors[0]);assert.equal(colors[0].group,'zone');
+ for(const n of [96,192,256]){
+  W=n;H=n/2;ids=Array(W*H).fill(0);
+  const l=drawingLayout();assert.equal(l.width,60);assert.equal(l.height,30);
+  const paths=makePaths(0,l.s);assert.equal(paths.length,15);assert.equal(paths[1],'M0 2L60 2');
+  assert.equal(buildFCM(0).count,15);
+ }
+ W=H=3;ids=[0,0,0,0,-1,0,0,0,0];edition.aspect=1;
+ assert.deepEqual(makePaths(0,20).filter(d=>d.includes(' 30L')),['M0 30L20 30','M40 30L60 30']);
+ ids=[0,-1,0,0,-1,0,0,-1,0];assert.equal(makePaths(0,20).length,60);
+ colors[0].mode='outline';assert.equal(makePaths(0,20).length,2);
+ edition.smoothing=true;assert.notEqual(makePaths(0,20)[0].slice(0,4),'M0 0');
+ if(modern){
+  colors[0].mode='horizontal';lattice.on=true;lattice.p=2;lattice.n=1;lattice.classic=structuredClone(colors);
+  assert.equal(drawingLayout().width,60);assert.ok(makePaths(0,20).some(d=>d==='M0 31L20 31'));
+  colors[0].mode='hatch';const first=makePaths(0,20);lattice.phase='jonctions';assert.notDeepEqual(first,makePaths(0,20));
+ }
+ const before=buildSVG().svg;$('save').onclick();const project=JSON.parse(saved);
+ assert.equal(imageWidth(project),60);assert.ok(fromProject(project,'image').lines.length);
+ assert.equal(before,buildSVG().svg);
+}
+`);
+console.log('V1/V2 OK zones Image, résolution, proportions, trous, lissage, FCM et phases');
+for(const execute of [classic,run])execute(`
+{
+ if(typeof lattice!=='undefined')lattice=freshSync();
+ $('canvas').getContext=()=>({drawImage(){},getImageData(x,y,w,h){
+  const data=new Uint8ClampedArray(w*h*4);
+  for(let i=0;i<w*h;i++){data[i*4]=(i%w<w/2)?255:0;data[i*4+3]=255}
+  return {data};
+ }});
+ $('flat').getContext=()=>({fillRect(){}});
+ $('levels').value=2;$('detail').value='96';$('width').value=120;
+ const im={width:400,height:253};photoPalette(im);
+ assert.equal(colors.length,2);assert.ok(colors.every(c=>c.group==='zone'&&c.mode==='hatch'));
+ colors[0].spacing=1.77;colors[0].angle=75;
+ $('detail').value='192';photoPalette(im,false);
+ assert.equal(colors[0].spacing,1.77);assert.equal(colors[0].angle,75);
+ assert.ok(Math.abs(drawingLayout().height-75.9)<1e-8);
+ assert.equal($('pixelSize').hidden,true);assert.equal($('width').disabled,false);
+ $('save').onclick();const savedImage=JSON.parse(saved),expected=buildSVG().svg;
+ restoreProject(savedImage);assert.equal(buildSVG().svg,expected);
+ $('sizeMode').value='p10';choosePaper('p10');assert.equal(drawingLayout().width,84);
+ mode='pixel';render();assert.equal($('pixelSize').hidden,false);
+}
+`);
+console.log('V1/V2 OK import Image, détail, réglages, sauvegarde et retour Pixel');
