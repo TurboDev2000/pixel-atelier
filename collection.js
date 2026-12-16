@@ -4,7 +4,7 @@ const formats={
  p15:[150,200,2,120,15,15,35,15],p20:[200,300,2,180,20,20,40,40],
  s15:[150,150],s20:[200,200],s30:[300,300]
 };
-const captionDefaults=()=>({w:100,h:150,zone:84,top:10,gap:10,box:30,bottom:16,enabled:false,
+const captionDefaults=()=>({aspect:0,smoothing:true,w:100,h:150,zone:84,top:10,gap:10,box:30,bottom:16,enabled:false,
  vertical:'top',guides:false,font:'Sans1',align:'center',ink:'#000000',leading:1.6,shift:0,
  line0:'',line1:'',line2:'',line3:'',size0:4.5,size1:4,size2:3.1,size3:3.2});
 let edition=captionDefaults();
@@ -13,7 +13,7 @@ function readEdition(data){
  for(const k of Object.keys(c)){
   const v=data?.[k];
   if(typeof v!==typeof c[k])continue;
-  if(typeof v==='number'&&(!Number.isFinite(v)||v>1000||v<(k==='shift'?-1000:0)))throw Error('Dimension du cartel invalide.');
+  if(typeof v==='number'&&(!Number.isFinite(v)||v>(k==='aspect'?20000000:1000)||v<(k==='shift'?-1000:0)))throw Error('Dimension du cartel invalide.');
   if(typeof v==='string'&&v.length>150)throw Error('Ligne trop longue.');
   c[k]=v;
  }
@@ -28,7 +28,8 @@ function choosePaper(k){
  if(f?.length>2){
   [edition.w,edition.h,$('pixelSize').value,edition.zone,edition.top,edition.gap,edition.box,edition.bottom]=f;
   edition.shift=0;
-  if(typeof lattice!=='undefined'){
+  if(mode==='image')$('width').value=fmt(f[3]/Math.max(1,imageRatio()));
+  else if(typeof lattice!=='undefined'){
    Object.assign(lattice,{p:f[2],n:1,phase:'jonctions'});
    if(!lattice.on&&colors.length){startGrid();return}
   }
@@ -164,8 +165,8 @@ function composePaper(l){
    l.zone=Math.min(l.pageWidth,l.pageHeight)-2*l.pad;l.zoneY=l.pad;
   }
   l.offsetX=fmt((l.pageWidth-l.width)/2);l.offsetY=fmt(l.zoneY+(l.zone-l.height)/2);
-  if(l.width>l.zone+1e-8||l.height>l.zone+1e-8)l.notes.push('Dessin plus grand que la zone de '+fmt(l.zone)+' mm. Pixel conservé.');
-  if(l.offsetX<0||l.offsetY<0||l.offsetY+l.height>l.pageHeight+.00001)throw Error('Le dessin dépasse le papier. Réduis le pixel ou choisis un autre format.');
+  if(l.width>l.zone+1e-8||l.height>l.zone+1e-8)l.notes.push('Dessin plus grand que la zone de '+fmt(l.zone)+' mm.'+(mode==='image'?' Largeur conservée.':' Pixel conservé.'));
+  if(l.offsetX<0||l.offsetY<0||l.offsetY+l.height>l.pageHeight+.00001)throw Error('Le dessin dépasse le papier. Réduis la taille du dessin ou choisis un autre format.');
  }
  if(c.enabled){
   l.letters=captionGeometry(l,c);
@@ -181,7 +182,7 @@ function composePaper(l){
 }
 function artPaths(i,l){
  const original=i<colors.length?makePaths(i,l.s):[];
- const paths=i<colors.length&&$('optimize').checked?optimizePaths(original,i,l.s):original;
+ const paths=mode!=='image'&&i<colors.length&&$('optimize').checked?optimizePaths(original,i,l.s):original;
  const letters=l.captionIndex===i?l.letters:[];
  return {original:original.concat(letters),paths:paths.concat(letters)};
 }
@@ -349,4 +350,82 @@ function sheetGuides(){
  }
  svg.querySelector('[data-sheet-guides]')?.remove();
  if(html)svg.insertAdjacentHTML('beforeend','<g data-sheet-guides="1" pointer-events="none">'+html+'</g>');
+}
+
+// Image dimensions are independent of the sampling grid.
+function imageRatio(){return edition.aspect>0?edition.aspect:H/W}
+function imageModeSettings(c){
+ c.group='zone';
+ if(!['outline','hatch','horizontal','vertical','fill','cross','dots'].includes(c.mode))c.mode='hatch';
+}
+function imageWidth(p){
+ if(p.atelier==='image'&&!p.edition?.aspect){
+  if(p.lattice?.on)return p.W*p.lattice.p;
+  if(fixedPaper(p.sizeMode)||p.sizeMode==='sheet')return p.W*(p.pixelSize||2);
+ }
+ return p.width??128;
+}
+function imageControls(){
+ const photo=mode==='image';
+ $('pixelSize').hidden=photo;$('pixelSize').previousElementSibling.hidden=photo;
+ if(!photo)return;
+ $('width').disabled=false;$('width').parentElement.hidden=false;
+ $('imageHeight').value=fmt(Number($('width').value)*imageRatio());
+}
+function regionPaths(index,s){
+ const c=colors[index],dy=W*s*imageRatio()/H;
+ const loops=loopsFor(index).map(loop=>{
+  if(edition.smoothing)loop=softContour(loop);
+  return loop.map(([x,y])=>[x*s,y*dy]);
+ });
+ const point=([x,y])=>fmt(x)+' '+fmt(y);
+ if(c.mode==='outline')return loops.map(loop=>'M'+loop.map(point).join('L')+'Z');
+ const sync=typeof lattice!=='undefined'&&syncMode(c);
+ const angle=c.mode==='horizontal'?0:c.mode==='vertical'?90:c.angle;
+ const paths=[];
+ for(const a of c.mode==='cross'?[angle,angle+90]:[angle]){
+  const rad=(a%180)*Math.PI/180,cos=Math.cos(rad),sin=Math.sin(rad);
+  const diagonal=sync&&a===45;
+  const step=sync?lattice.p/lattice.n/(diagonal?Math.SQRT2:1):c.mode==='fill'?number('pen',.05,3)*.85:c.spacing;
+  const phase=sync&&(!diagonal||lattice.phase==='jonctions')?.5:0;
+  const rows=new Map();
+  // Intersect each edge only with the rows it crosses. Half-open intervals
+  // count shared vertices once. Even-odd pairing handles holes and islands.
+  for(const loop of loops)for(let i=1;i<loop.length;i++){
+   const [x,y]=loop[i-1],[u,v]=loop[i];
+   const p=(y*cos-x*sin)/step-phase,q=(v*cos-u*sin)/step-phase;
+   if(Math.abs(q-p)<1e-10)continue;
+   for(let k=Math.ceil(Math.min(p,q)-1e-9);k<Math.max(p,q)-1e-9;k++){
+    const t=(k-p)/(q-p),hit=[x+t*(u-x),y+t*(v-y)];
+    if(!rows.has(k))rows.set(k,[]);
+    rows.get(k).push({hit,pos:hit[0]*cos+hit[1]*sin,edge:loop[i]});
+   }
+  }
+  let previous=null;
+  for(const k of [...rows.keys()].sort((a,b)=>a-b)){
+   const hits=rows.get(k).sort((a,b)=>a.pos-b.pos);
+   for(let j=1;j<hits.length;j+=2){
+    if(paths.length>180000)throw Error("Trop de trajectoires. Augmente le pas.");
+    let left=hits[j-1],right=hits[j];
+    if(right.pos-left.pos<1e-7)continue;
+    if(c.mode==='dots'){
+     for(let m=Math.ceil(left.pos/step);m*step<right.pos;m++){
+      if(paths.length>180000)throw Error("Trop de points. Augmente le pas.");
+      const delta=m*step-left.pos,x=left.hit[0]+delta*cos,y=left.hit[1]+delta*sin;
+      const len=Math.min(step*.3,number('pen',.05,3),right.pos-m*step);
+      paths.push('M'+point([x,y])+'L'+point([x+len*cos,y+len*sin]));
+     }
+     continue;
+    }
+    // A connector may only follow the same straight boundary edge.
+    const join=$('optimize').checked&&!sync&&previous&&previous.k===k-1;
+    if(join&&previous.edge===right.edge)[left,right]=[right,left];
+    if(join&&previous.edge===left.edge&&Math.hypot(previous.x-left.hit[0],previous.y-left.hit[1])<=step*1.6){
+     paths[paths.length-1]+='L'+point(left.hit)+'L'+point(right.hit);
+    }else paths.push('M'+point(left.hit)+'L'+point(right.hit));
+    previous={k,edge:right.edge,x:right.hit[0],y:right.hit[1]};
+   }
+  }
+ }
+ return paths;
 }
