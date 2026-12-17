@@ -195,7 +195,7 @@ function paperInfo(l,fcm){
  if(w>296||h>296)notes.push('Tapis 12″ · zone utile centrée de 296 mm. Le FCM retranche la demi-différence sur chaque axe dépassant 296 mm.');
  if(w>296||h>296){
   const lines=l.inks.flatMap((c,i)=>c.enabled?fcmGeometry(i,l).lines:[]);
-  if(outOfMat(lines,w,h))notes.push('Hors zone utile. Désactive le cadre FCM si tu découpes le papier à la main.');
+  if(outOfMat(lines,w,h,{w:296,h:296}))notes.push('Hors zone utile. Désactive le cadre FCM si tu découpes le papier à la main.');
  }
  $('layoutWarnings').textContent=notes.join(' ');
  const extra=$('filter').querySelector?.('option[data-caption]');
@@ -209,8 +209,35 @@ function paperInfo(l,fcm){
  if(w>296||h>296)guides+=guideRect(Math.max(0,(w-296)/2),Math.max(0,(h-296)/2),Math.min(w,296),Math.min(h,296),'#c53e3e');
  $('preview').querySelector('svg').insertAdjacentHTML('beforeend','<g pointer-events="none">'+guides+'</g>');
 }
-function outOfMat(lines,w,h){
- const dx=Math.max(0,(w-296)/2),dy=Math.max(0,(h-296)/2);
+// The editable sheet starts at the usable mat origin. Oversize sheets are
+// centred along each overflowing axis, with the same offset for every pass.
+const boardMats={
+ standard:{id:'standard',w:296,h:298,maxW:305,maxH:305},
+ long:{id:'long',w:296,h:603,maxW:305,maxH:610}
+};
+const matKey='pixel-atelier-collage-mat';
+function boardMat(){return $('boardMat').value==='long'?boardMats.long:boardMats.standard}
+function boardBounds(w=bw(),h=bh(),mat=boardMat()){
+ return {dx:Math.max(0,(w-mat.w)/2),dy:Math.max(0,(h-mat.h)/2),
+  width:Math.min(w,mat.w),height:Math.min(h,mat.h)};
+}
+function selectBoardMat(value,reset=true){
+ const m=value==='long'?boardMats.long:boardMats.standard;
+ $('boardMat').value=m.id;
+ $('precut').checked=m.id==='standard';
+ if(reset){$('bw').value=m.w;$('bh').value=m.h}
+ $('matInfo').textContent='Zone utile '+m.w+' × '+m.h+' mm · '+(m.id==='long'?'La feuille Canson 24 × 32 cm tient entière.':'Pour le Canson entier, sélectionne le tapis long.');
+ try{localStorage.setItem(matKey,m.id)}catch{}
+}
+function initBoardMat(){
+ let id='standard';
+ try{id=localStorage.getItem(matKey)}catch{}
+ selectBoardMat(id);
+ $('fullMat').onclick=()=>{selectBoardMat(boardMat().id);refresh()};
+ $('boardMat').onchange=()=>{selectBoardMat($('boardMat').value);refresh()};
+}
+function outOfMat(lines,w,h,mat=boardMat()){
+ const {dx,dy}=boardBounds(w,h,mat);
  return lines.some(l=>l.points.some(([x,y])=>x<dx-1e-6||x>w-dx+1e-6||y<dy-1e-6||y>h-dy+1e-6));
 }
 const sheetPlans={p10:[100,150,2,2],p13:[180,130,1,2],p15:[200,150,1,2],p20:[200,300,1,1]};
@@ -260,7 +287,7 @@ function isTrimFrame(l,t){
  return l.points.every(([x,y])=>(x===0||x===t.w)&&(y===0||y===t.h));
 }
 function machineCuts(cuts,w,h){
- const dx=Math.max(0,(w-296)/2),dy=Math.max(0,(h-296)/2);
+ const {dx,dy}=boardBounds(w,h);
  const result=new Map(),edges=new Map();
  let adjusted=false;
  for(const l of cuts){
@@ -282,13 +309,13 @@ function machineCuts(cuts,w,h){
   // Only adapt rectangular trim frames. Preserve arbitrary imported cutting paths.
   if(!l.trimFrame||!l.closed||pts.length<4||pts.length>5||new Set(pts.slice(0,4).map(String)).size!==4||
    !pts.every(([x,y],i)=>{const [u,v]=pts[(i+1)%pts.length];return (x===a||x===b)&&(y===c||y===d)&&(x===u||y===v)})||
-   (!dx&&!dy)){
+   (!dx&&!dy&&boardMat().id!=='long')){
    result.set(pathD(l),l);continue;
   }
   for(const [vertical,pos,start,end] of [[true,a,c,d],[true,b,c,d],[false,c,a,b],[false,d,a,b]]){
    const limit=vertical?w:h,margin=vertical?dx:dy,low=vertical?dy:dx,high=(vertical?h:w)-low;
    const lo=Math.max(start,low),hi=Math.min(end,high);
-   if(pos<margin||pos>limit-margin||hi<=lo||pos===0||pos===limit){adjusted=true;continue}
+   if(pos<margin||pos>limit-margin||hi<=lo||((dx||dy)&&(pos===0||pos===limit))){adjusted=true;continue}
    if(lo!==start||hi!==end)adjusted=true;
    const key=vertical+':'+pos;
    if(!edges.has(key))edges.set(key,[]);
@@ -326,15 +353,16 @@ function sheetStats(){
    (l.cut?cuts:lines).push({...l,trimFrame:l.cut&&isTrimFrame(l,t),points:l.points.map(([x,y])=>[x+t.x,y+t.y])});
   }
  }
+ const mat=boardMat(),areaName=mat.w+' × '+mat.h+' mm',tooLarge=w>mat.maxW||h>mat.maxH;
  const trim=machineCuts(cuts,w,h);
  const bad=outOfMat(lines,w,h)||outOfMat(trim.lines,w,h);
- $('sheetStats').textContent=boxes.size+' dessin(s) · '+w+' × '+h+' mm · '+(overlap?'Chevauchement à corriger':fmt(area/100)+' cm² · '+(100*area/(w*h)).toFixed(1)+' % de la planche · '+(100*area/76800).toFixed(1)+' % du Canson')+' · '+keys.size+' stylos · '+Math.max(0,keys.size-1)+' changement(s) minimum.'+(h>305||w>305?' Papier trop grand pour le tapis carré. Prédécoupe requise.':'')+(bad?' Tracés hors des 296 × 296 mm utiles. Vérifie les contours et les repères.':'')+($('crop').checked&&!marks().length?' Aucun espace extérieur pour des repères.':'');
- $('sheetStats').textContent+=' FCM · '+trim.lines.length+' tracé(s) de découpe.'+(trim.adjusted?' Papier prédécoupé requis. Bords de feuille omis, coupes limitées aux 296 mm centraux. Finir les extrémités à la main.':'');
+ $('sheetStats').textContent=boxes.size+' dessin(s) · '+w+' × '+h+' mm · '+(overlap?'Chevauchement à corriger':fmt(area/100)+' cm² · '+(100*area/(w*h)).toFixed(1)+' % de la planche · '+(100*area/76800).toFixed(1)+' % du Canson')+' · '+keys.size+' stylos · '+Math.max(0,keys.size-1)+' changement(s) minimum.'+(tooLarge?' Papier trop grand pour ce tapis.':'')+(bad?' Tracés hors des '+areaName+' utiles. Vérifie les contours et les repères.':'')+($('crop').checked&&!marks().length?' Aucun espace extérieur pour des repères.':'');
+ $('sheetStats').textContent+=' FCM · '+trim.lines.length+' tracé(s) de découpe.'+(trim.adjusted?' Papier prédécoupé requis. Bords de feuille omis, coupes limitées à la zone utile. Finir les extrémités à la main.':'');
  const reason=!items.length?'Ajoute un dessin au collage.':
-  w>305||h>305?'Feuille trop grande pour le tapis. Sélectionne la prédécoupe 200 × 300 mm puis replace les projets.':
+  tooLarge?(w<=305&&h<=610?'Choisis le tapis long pour cette feuille.':'Feuille trop grande pour le tapis. Vérifie ses dimensions.'):
   items.some(outside)?'Un élément dépasse de la feuille. Repositionne-le.':
-  outOfMat(lines,w,h)?'Un dessin dépasse la zone utile de 296 mm. Rapproche-le du centre.':
-  bad?'Une découpe importée dépasse la zone utile de 296 mm. Rapproche son élément du centre.':
+  outOfMat(lines,w,h)?'Un dessin dépasse la zone utile de '+areaName+'. Rapproche-le du centre.':
+  bad?'Une découpe importée dépasse la zone utile de '+areaName+'. Rapproche son élément du centre.':
   !lines.length&&!trim.lines.length?'Aucun tracé dans la zone utile.':'';
  $('boardFcm').disabled=!!reason;
  $('boardFcm').title=reason;
@@ -346,7 +374,7 @@ function sheetGuides(){
  let html=marks().map(l=>svgLine(l,true)).join('');
  if($('boardGuides').checked){
   html+=items.map(t=>guideRect(t.x,t.y,t.w,t.h)).join('');
-  if(w>296||h>296)html+=guideRect(Math.max(0,(w-296)/2),Math.max(0,(h-296)/2),Math.min(w,296),Math.min(h,296),'#c53e3e');
+  const box=boardBounds();if(box.dx||box.dy)html+=guideRect(box.dx,box.dy,box.width,box.height,'#c53e3e');
  }
  svg.querySelector('[data-sheet-guides]')?.remove();
  if(html)svg.insertAdjacentHTML('beforeend','<g data-sheet-guides="1" pointer-events="none">'+html+'</g>');
