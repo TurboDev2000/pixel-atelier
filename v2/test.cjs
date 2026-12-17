@@ -221,7 +221,7 @@ for(const [k,n] of [['p10',4],['p13',2],['p15',2],['p20',1]]){
   boardExport('fcm');
   for(const file of saved){
    const decoded=readFCM(file.content.buffer,'a.fcm').lines;
-   assert.ok(!outOfMat(decoded,200,296));
+   assert.ok(!outOfMat(decoded,200,298));
    if(k==='p10'&&keep)assert.equal(decoded.filter(l=>l.cut).length,2);
   }
  }
@@ -316,3 +316,44 @@ for(const execute of [classic,run])execute(`
 }
 `);
 console.log('V1/V2 OK import Image, détail, réglages, sauvegarde et retour Pixel');
+for(const execute of [classic,run])execute(`
+{
+ const memory=new Map();globalThis.localStorage={getItem:k=>memory.get(k),setItem:(k,v)=>memory.set(k,v)};
+ const oldRefresh=refresh,oldZip=zipFiles;refresh=()=>{};zipFiles=x=>x;
+ $('penOn').checked=false;$('crop').checked=false;
+ const stroke=(color,y)=>({color,points:[[10,y],[85,y]],closed:false,cut:false});
+ const frame={color:'#aaaaaa',points:[[0,0],[100,0],[100,150],[0,150],[0,0]],closed:true,cut:true};
+ const testItem=()=>item('test',[stroke('#112233',40),stroke('#557788',70),structuredClone(frame)],100,150);
+ initBoardMat();assert.deepEqual([bw(),bh()],[296,298]);
+ items=[testItem()];active=0;items[0].x=16;items[0].y=30;
+ const snapshot=JSON.stringify(items);
+ $('boardMat').value='long';$('boardMat').onchange();
+ assert.equal(JSON.stringify(items),snapshot);assert.deepEqual([bw(),bh()],[296,603]);
+ $('boardMat').value='standard';initBoardMat();assert.equal(bh(),603);
+ items[0].y=453;sheetStats();assert.equal($('boardFcm').disabled,false);
+ boardExport('full');assert.ok(saved.includes('height="603mm"'));
+ boardExport('fcm');assert.equal(saved.length,2);
+ for(const file of saved){
+  const v=new DataView(file.content.buffer),at=16+v.getUint32(12,true);
+  assert.equal(v.getUint32(at+8,true),29600);assert.equal(v.getUint32(at+12,true),60300);
+  const decoded=readFCM(file.content.buffer,file.name).lines;
+  assert.ok(decoded.some(l=>l.cut&&l.points.some(([x,y])=>y===603)));
+  assert.ok(decoded.some(l=>!l.cut&&l.points[0][0]===26&&[493,523].includes(l.points[0][1])));
+ }
+ items[0].y=453.01;sheetStats();assert.equal($('boardFcm').disabled,true);
+ items=Array.from({length:6},testItem);$('gridItems').onclick();
+ assert.ok(items.every(t=>!outside(t)&&t.w===100&&t.h===150));
+ items=[testItem()];$('plan').value='p10';$('packFrames').checked=true;packSheet(true);
+ assert.deepEqual([bw(),bh()],[240,320]);sheetStats();assert.equal($('boardFcm').disabled,false);
+ boardExport('fcm');assert.equal(saved.length,2);
+ const frames=saved.map(f=>readFCM(f.content.buffer,f.name).lines.filter(l=>l.cut).map(l=>l.points));
+ assert.deepEqual(frames[0],frames[1]);assert.equal(frames[0].length,6);
+ assert.ok(frames[0].some(path=>path[0][1]===10&&path[1][1]===310));
+ $('boardSave').onclick();assert.equal(JSON.parse(saved).mat,'long');
+ const before=JSON.stringify(items);$('boardMat').value='standard';$('boardMat').onchange();
+ assert.equal(JSON.stringify(items),before);sheetStats();assert.equal($('boardFcm').disabled,true);
+ selectBoardMat(undefined,false);assert.equal(boardMat().id,'standard');
+ refresh=oldRefresh;zipFiles=oldZip;
+}
+`);
+console.log('V1/V2 OK tapis, mémoire, grille, SVG, FCM 603 mm et 4 photos Canson');
